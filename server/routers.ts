@@ -374,7 +374,7 @@ export const appRouter = router({
         const activity = activityResponse.data;
 
         // Fetch streams (time, watts, heartrate, cadence, distance, altitude)
-        let streams: any = {};
+        let streams: Record<string, number[]> = {};
         try {
           const streamsResponse = await axios.get(`${STRAVA_API_BASE}/activities/${input.activityId}/streams`, {
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -383,25 +383,43 @@ export const appRouter = router({
               key_by_type: "true",
             },
           });
-          // Strava returns an array of stream objects, convert to keyed object
-          if (Array.isArray(streamsResponse.data)) {
-            for (const stream of streamsResponse.data) {
-              streams[stream.type] = stream.data;
+          // Strava returns either:
+          // - An array of {type, data, ...} objects (default)
+          // - An object keyed by type with {data, ...} values (key_by_type=true)
+          const raw = streamsResponse.data;
+          if (Array.isArray(raw)) {
+            // Array format: [{type: "time", data: [...]}, ...]
+            for (const stream of raw) {
+              if (stream.type && Array.isArray(stream.data)) {
+                streams[stream.type] = stream.data;
+              }
             }
-          } else {
-            streams = streamsResponse.data;
+          } else if (raw && typeof raw === "object") {
+            // Object format: {time: {data: [...]}, watts: {data: [...]}, ...}
+            for (const [key, value] of Object.entries(raw)) {
+              if (value && typeof value === "object" && Array.isArray((value as any).data)) {
+                streams[key] = (value as any).data;
+              } else if (Array.isArray(value)) {
+                streams[key] = value as number[];
+              }
+            }
           }
+          console.log(`[Strava] Fetched streams: ${Object.keys(streams).join(", ")} (${streams.time?.length || 0} points)`);
         } catch (error: any) {
           console.warn("[Strava] Failed to fetch streams:", error.message);
         }
 
         // Convert Strava streams to our data points format
-        const timeData = streams.time || [];
-        const powerData = streams.watts || [];
-        const hrData = streams.heartrate || [];
-        const cadenceData = streams.cadence || [];
-        const distanceData = streams.distance || [];
-        const altitudeData = streams.altitude || [];
+        const timeData: number[] = streams.time || [];
+        const powerData: number[] = streams.watts || [];
+        const hrData: number[] = streams.heartrate || [];
+        const cadenceData: number[] = streams.cadence || [];
+        const distanceData: number[] = streams.distance || [];
+        const altitudeData: number[] = streams.altitude || [];
+
+        if (timeData.length === 0) {
+          throw new Error("No time stream data available for this activity. The activity may not have detailed recording data.");
+        }
 
         const dataPoints = timeData.map((t: number, i: number) => ({
           timestamp: t,

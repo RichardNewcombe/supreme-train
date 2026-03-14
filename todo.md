@@ -44,3 +44,4 @@
 - [x] FIT file upload kept as alternative data source
 - [x] Bug fix: Strava OAuth redirect_uri invalid - moved to server-side callback route
 - [x] Bug fix: Strava OAuth callback - moved to server-side Express route for reliable handling
+- [x] Bug fix: timedata.map - fixed Strava streams data format parsing (array vs object)
