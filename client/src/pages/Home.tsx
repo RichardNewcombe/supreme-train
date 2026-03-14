@@ -2,7 +2,7 @@ import { trpc } from "@/lib/trpc";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Bike, Clock, Zap, Heart, Upload, ChevronRight, Activity } from "lucide-react";
+import { Bike, Clock, Zap, Heart, Upload, ChevronRight, Activity, Link2 } from "lucide-react";
 import { useLocation } from "wouter";
 
 function formatDuration(seconds: number | null): string {
@@ -77,13 +77,19 @@ export default function Home() {
             <div>
               <h3 className="text-lg font-semibold">No rides yet</h3>
               <p className="text-muted-foreground text-sm mt-1 max-w-md">
-                Upload a FIT file from your Zwift rides to get started with interval analysis and heart rate drift tracking.
+                Connect your Zwift account to browse and import rides, or upload a FIT file directly.
               </p>
             </div>
-            <Button onClick={() => setLocation("/upload")} className="gap-2 mt-2">
-              <Upload className="h-4 w-4" />
-              Upload your first ride
-            </Button>
+            <div className="flex items-center gap-3 mt-2">
+              <Button onClick={() => setLocation("/zwift")} className="gap-2">
+                <Link2 className="h-4 w-4" />
+                Connect Zwift
+              </Button>
+              <Button onClick={() => setLocation("/upload")} variant="outline" className="gap-2">
+                <Upload className="h-4 w-4" />
+                Upload FIT File
+              </Button>
+            </div>
           </CardContent>
         </Card>
       ) : (

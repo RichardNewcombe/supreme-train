@@ -1,0 +1,9 @@
+{
+  "query": "CREATE TABLE `zwift_connections` (\n\t`id` int AUTO_INCREMENT NOT NULL,\n\t`userId` int NOT NULL,\n\t`zwiftUsername` varchar(320) NOT NULL,\n\t`zwiftPasswordEnc` text NOT NULL,\n\t`zwiftPlayerId` bigint,\n\t`zwiftFirstName` varchar(128),\n\t`zwiftLastName` varchar(128),\n\t`accessToken` text,\n\t`refreshToken` text,\n\t`tokenExpiresAt` timestamp,\n\t`isConnected` int NOT NULL DEFAULT 0,\n\t`lastSyncAt` timestamp,\n\t`createdAt` timestamp NOT NULL DEFAULT (now()),\n\t`updatedAt` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,\n\tCONSTRAINT `zwift_connections_id` PRIMARY KEY(`id`),\n\tCONSTRAINT `zwift_connections_userId_unique` UNIQUE(`userId`)\n);",
+  "command": "mysql --batch --raw --column-names --default-character-set=utf8mb4 --host gateway04.us-east-1.prod.aws.tidbcloud.com --port 4000 --user j98kHo4pjiwoop4.bb1c58bcff4e --database bmgb9T2Ycc4dLj8MpbRH4p --execute CREATE TABLE `zwift_connections` (\n\t`id` int AUTO_INCREMENT NOT NULL,\n\t`userId` int NOT NULL,\n\t`zwiftUsername` varchar(320) NOT NULL,\n\t`zwiftPasswordEnc` text NOT NULL,\n\t`zwiftPlayerId` bigint,\n\t`zwiftFirstName` varchar(128),\n\t`zwiftLastName` varchar(128),\n\t`accessToken` text,\n\t`refreshToken` text,\n\t`tokenExpiresAt` timestamp,\n\t`isConnected` int NOT NULL DEFAULT 0,\n\t`lastSyncAt` timestamp,\n\t`createdAt` timestamp NOT NULL DEFAULT (now()),\n\t`updatedAt` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,\n\tCONSTRAINT `zwift_connections_id` PRIMARY KEY(`id`),\n\tCONSTRAINT `zwift_connections_userId_unique` UNIQUE(`userId`)\n);",
+  "rows": [],
+  "messages": [],
+  "stdout": "",
+  "stderr": "",
+  "execution_time_ms": 605
+}

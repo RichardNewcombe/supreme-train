@@ -8,7 +8,7 @@
 - [x] Recovery performance metrics (HR recovery rates)
 - [x] tRPC API routes for ride management and analysis
 - [x] FIT file upload endpoint with S3 storage
-- [ ] Zwift API authentication and ride fetching
+- [x] Zwift API authentication and ride fetching
 - [x] Design system: dark theme, typography, color palette
 - [x] Dashboard layout with sidebar navigation
 - [x] Ride list page with metadata (date, duration, distance, power)
@@ -20,3 +20,11 @@
 - [x] Recovery performance charts
 - [x] Interactive comparison charts (power, HR, cadence across reps)
 - [x] Vitest unit tests for backend procedures
+- [x] Zwift API: credential storage (username/password) for Zwift login
+- [x] Zwift API: authentication endpoint to get session token
+- [x] Zwift API: fetch user profile and activity list
+- [x] Zwift API: download FIT file for a specific activity
+- [x] Zwift API: frontend connection UI with credential input
+- [x] Zwift API: ride browser showing Zwift activities with import button
+- [x] Zwift API: auto-import and parse imported rides
+- [x] Vitest tests for Zwift API integration and encryption

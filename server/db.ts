@@ -1,6 +1,6 @@
 import { eq, desc, and } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users, rides, analyses, type InsertRide, type Ride, type InsertAnalysis, type Analysis } from "../drizzle/schema";
+import { InsertUser, users, rides, analyses, zwiftConnections, type InsertRide, type Ride, type InsertAnalysis, type Analysis, type ZwiftConnection, type InsertZwiftConnection } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -155,4 +155,40 @@ export async function deleteAnalysis(analysisId: number, userId: number): Promis
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   await db.delete(analyses).where(and(eq(analyses.id, analysisId), eq(analyses.userId, userId)));
+}
+
+// ---- Zwift Connection helpers ----
+
+export async function getZwiftConnection(userId: number): Promise<ZwiftConnection | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(zwiftConnections).where(eq(zwiftConnections.userId, userId)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function upsertZwiftConnection(conn: InsertZwiftConnection): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const existing = await getZwiftConnection(conn.userId);
+  if (existing) {
+    await db.update(zwiftConnections).set(conn).where(eq(zwiftConnections.userId, conn.userId));
+  } else {
+    await db.insert(zwiftConnections).values(conn);
+  }
+}
+
+export async function updateZwiftTokens(userId: number, accessToken: string, refreshToken: string, expiresAt: Date): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.update(zwiftConnections).set({
+    accessToken,
+    refreshToken,
+    tokenExpiresAt: expiresAt,
+  }).where(eq(zwiftConnections.userId, userId));
+}
+
+export async function deleteZwiftConnection(userId: number): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(zwiftConnections).where(eq(zwiftConnections.userId, userId));
 }

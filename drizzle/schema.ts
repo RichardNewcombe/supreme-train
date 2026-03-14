@@ -64,3 +64,27 @@ export const analyses = mysqlTable("analyses", {
 
 export type Analysis = typeof analyses.$inferSelect;
 export type InsertAnalysis = typeof analyses.$inferInsert;
+
+export const zwiftConnections = mysqlTable("zwift_connections", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique(),
+  zwiftUsername: varchar("zwiftUsername", { length: 320 }).notNull(),
+  /** Encrypted password stored securely */
+  zwiftPasswordEnc: text("zwiftPasswordEnc").notNull(),
+  /** Zwift player ID from profile */
+  zwiftPlayerId: bigint("zwiftPlayerId", { mode: "number" }),
+  zwiftFirstName: varchar("zwiftFirstName", { length: 128 }),
+  zwiftLastName: varchar("zwiftLastName", { length: 128 }),
+  /** Token data */
+  accessToken: text("accessToken"),
+  refreshToken: text("refreshToken"),
+  tokenExpiresAt: timestamp("tokenExpiresAt"),
+  /** Connection status */
+  isConnected: int("isConnected").default(0).notNull(),
+  lastSyncAt: timestamp("lastSyncAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type ZwiftConnection = typeof zwiftConnections.$inferSelect;
+export type InsertZwiftConnection = typeof zwiftConnections.$inferInsert;
