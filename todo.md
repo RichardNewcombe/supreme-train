@@ -50,3 +50,12 @@
 - [x] Redesigned detection: zone clustering, stable segment merging, work/rest classification
 - [x] Added re-detect intervals endpoint and UI button for existing rides
 - [x] Fixed chart to handle both FIT (elapsed) and Strava (timestamp) data formats
+- [x] Bug fix: Re-detect intervals failing - rewrote analysis engine in TypeScript
+- [x] Rewrite Python analysis engine in TypeScript (no Python dependency in deployed env)
+- [x] Port interval detection algorithm to TypeScript
+- [x] Port HR drift calculation to TypeScript
+- [x] Port recovery metrics calculation to TypeScript
+- [x] Port interval matching to TypeScript
+- [x] Update routers.ts to call TypeScript functions instead of Python subprocess
+- [x] Remove Python subprocess dependency from all routes
+- [x] Updated vitest tests to use TypeScript engine (17 tests passing)

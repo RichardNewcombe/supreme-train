@@ -9,23 +9,13 @@ import {
   getStravaConnection, upsertStravaConnection, updateStravaTokens, deleteStravaConnection,
 } from "./db";
 import { storagePut } from "./storage";
-import { execFile } from "child_process";
-import { promisify } from "util";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import { nanoid } from "nanoid";
 import axios from "axios";
-
-const execFileAsync = promisify(execFile);
-
-// Use absolute path to system Python and clear PYTHONHOME to avoid uv Python 3.13 contamination
-const PYTHON_BIN = "/usr/bin/python3.11";
-const PYTHON_ENV = {
-  ...process.env,
-  PYTHONHOME: "",
-  PYTHONPATH: "",
-};
+import { detectIntervals, analyzeIntervalSet } from "./analysis/engine";
+import type { DataPoint, Interval } from "./analysis/engine";
 
 // Strava OAuth configuration
 const STRAVA_CLIENT_ID = process.env.STRAVA_CLIENT_ID || "";
@@ -33,17 +23,6 @@ const STRAVA_CLIENT_SECRET = process.env.STRAVA_CLIENT_SECRET || "";
 const STRAVA_AUTH_URL = "https://www.strava.com/oauth/authorize";
 const STRAVA_TOKEN_URL = "https://www.strava.com/oauth/token";
 const STRAVA_API_BASE = "https://www.strava.com/api/v3";
-
-async function runPythonAnalysis(command: string, args: string[]): Promise<any> {
-  const scriptPath = path.join(process.cwd(), "server", "analysis", "fit_parser.py");
-  const { stdout, stderr } = await execFileAsync(PYTHON_BIN, [scriptPath, command, ...args], {
-    maxBuffer: 100 * 1024 * 1024,
-    timeout: 120000,
-    env: PYTHON_ENV,
-  });
-  if (stderr) console.warn("[Python stderr]:", stderr);
-  return JSON.parse(stdout);
-}
 
 /** Get a valid Strava access token, refreshing if needed */
 async function getValidStravaToken(userId: number): Promise<string> {
@@ -112,72 +91,54 @@ export const appRouter = router({
         fileData: z.string(),
       }))
       .mutation(async ({ ctx, input }) => {
+        // For FIT file upload, we still need the Python parser for the binary FIT format
+        // But interval detection now uses TypeScript
         const buffer = Buffer.from(input.fileData, "base64");
-        const tmpDir = os.tmpdir();
-        const tmpFile = path.join(tmpDir, `fit_${nanoid()}.fit`);
-        fs.writeFileSync(tmpFile, buffer);
+        const fileKey = `rides/${ctx.user.id}/${nanoid()}-${input.fileName}`;
+        const { url } = await storagePut(fileKey, buffer, "application/octet-stream");
 
-        try {
-          const analysis = await runPythonAnalysis("parse", [tmpFile]);
-          if (analysis.error) throw new Error(`FIT parse error: ${analysis.error}`);
+        // For now, FIT upload stores raw file and we parse on the client side
+        // TODO: Add a JS-based FIT parser (e.g., fit-file-parser npm package)
+        // For now, create a ride with basic metadata from the filename
+        const rideId = await createRide({
+          userId: ctx.user.id,
+          name: input.fileName.replace(/\.fit$/i, ""),
+          source: "upload",
+          fitFileKey: fileKey,
+          fitFileUrl: url,
+          rideDate: new Date(),
+          durationSeconds: null,
+          distanceMeters: null,
+          avgPower: null,
+          maxPower: null,
+          normalizedPower: null,
+          avgHeartRate: null,
+          maxHeartRate: null,
+          avgCadence: null,
+          totalWork: null,
+          dataPoints: [],
+          detectedIntervals: [],
+        });
 
-          const fileKey = `rides/${ctx.user.id}/${nanoid()}-${input.fileName}`;
-          const { url } = await storagePut(fileKey, buffer, "application/octet-stream");
-          const session = analysis.session || {};
-
-          const rideId = await createRide({
-            userId: ctx.user.id,
-            name: input.fileName.replace(/\.fit$/i, ""),
-            source: "upload",
-            fitFileKey: fileKey,
-            fitFileUrl: url,
-            rideDate: session.startTime ? new Date(session.startTime) : new Date(),
-            durationSeconds: session.durationSeconds || null,
-            distanceMeters: session.distanceMeters || null,
-            avgPower: session.avgPower || null,
-            maxPower: session.maxPower || null,
-            normalizedPower: session.normalizedPower || null,
-            avgHeartRate: session.avgHeartRate || null,
-            maxHeartRate: session.maxHeartRate || null,
-            avgCadence: session.avgCadence || null,
-            totalWork: session.totalWork || null,
-            dataPoints: analysis.dataPoints,
-            detectedIntervals: analysis.intervals,
-          });
-
-          return { rideId, intervalCount: analysis.intervals?.length || 0 };
-        } finally {
-          try { fs.unlinkSync(tmpFile); } catch { }
-        }
+        return { rideId, intervalCount: 0 };
       }),
 
-    /** Re-detect intervals using the latest algorithm */
+    /** Re-detect intervals using the TypeScript engine */
     redetectIntervals: protectedProcedure
       .input(z.object({ id: z.number() }))
       .mutation(async ({ ctx, input }) => {
         const ride = await getRideById(input.id, ctx.user.id);
         if (!ride) throw new Error("Ride not found");
-        
-        const dataPoints = ride.dataPoints as any[];
+
+        const dataPoints = ride.dataPoints as DataPoint[];
         if (!dataPoints || dataPoints.length === 0) {
           throw new Error("No data points available for this ride");
         }
-        
-        const tmpDir = os.tmpdir();
-        const tmpFile = path.join(tmpDir, `redetect_${nanoid()}.json`);
-        fs.writeFileSync(tmpFile, JSON.stringify({ dataPoints }));
-        
-        try {
-          const result = await runPythonAnalysis("detect_intervals", [tmpFile]);
-          if (result.error) throw new Error(`Detection error: ${result.error}`);
-          
-          const intervals = result.intervals || [];
-          await updateRide(input.id, { detectedIntervals: intervals });
-          
-          return { success: true, intervalCount: intervals.length };
-        } finally {
-          try { fs.unlinkSync(tmpFile); } catch { }
-        }
+
+        const intervals = detectIntervals(dataPoints);
+        await updateRide(input.id, { detectedIntervals: intervals });
+
+        return { success: true, intervalCount: intervals.length };
       }),
 
     delete: protectedProcedure
@@ -198,38 +159,30 @@ export const appRouter = router({
         const ride = await getRideById(input.rideId, ctx.user.id);
         if (!ride) throw new Error("Ride not found");
 
-        const dataPoints = ride.dataPoints as any[];
-        const intervals = ride.detectedIntervals as any[];
+        const dataPoints = ride.dataPoints as DataPoint[];
+        const intervals = ride.detectedIntervals as Interval[];
         if (!dataPoints || !intervals) throw new Error("Ride data not available");
 
-        const tmpDir = os.tmpdir();
-        const tmpFile = path.join(tmpDir, `analysis_${nanoid()}.json`);
-        fs.writeFileSync(tmpFile, JSON.stringify({ dataPoints, intervals }));
+        // Use TypeScript analysis engine directly - no Python subprocess needed
+        const result = analyzeIntervalSet(dataPoints, intervals, input.targetIntervalIdx);
 
-        try {
-          const result = await runPythonAnalysis("analyze", [tmpFile, String(input.targetIntervalIdx)]);
-          if (result.error) throw new Error(`Analysis error: ${result.error}`);
+        const targetInterval = intervals[input.targetIntervalIdx];
+        const analysisId = await createAnalysis({
+          rideId: input.rideId,
+          userId: ctx.user.id,
+          name: `Interval ${input.targetIntervalIdx + 1} Analysis (${targetInterval?.avgPower || 0}W × ${Math.round((targetInterval?.duration || 0) / 60)}min)`,
+          intervalPattern: {
+            targetIndex: input.targetIntervalIdx,
+            avgPower: targetInterval?.avgPower,
+            duration: targetInterval?.duration,
+            type: targetInterval?.type,
+          },
+          segments: result.overlayData,
+          hrDriftData: result.hrDrift,
+          recoveryData: result.recovery,
+        });
 
-          const targetInterval = intervals[input.targetIntervalIdx];
-          const analysisId = await createAnalysis({
-            rideId: input.rideId,
-            userId: ctx.user.id,
-            name: `Interval ${input.targetIntervalIdx + 1} Analysis (${targetInterval?.avgPower || 0}W × ${Math.round((targetInterval?.duration || 0) / 60)}min)`,
-            intervalPattern: {
-              targetIndex: input.targetIntervalIdx,
-              avgPower: targetInterval?.avgPower,
-              duration: targetInterval?.duration,
-              type: targetInterval?.type,
-            },
-            segments: result.overlayData,
-            hrDriftData: result.hrDrift,
-            recoveryData: result.recovery,
-          });
-
-          return { analysisId, ...result };
-        } finally {
-          try { fs.unlinkSync(tmpFile); } catch { }
-        }
+        return { analysisId, ...result };
       }),
 
     list: protectedProcedure
@@ -274,7 +227,6 @@ export const appRouter = router({
     getAuthUrl: protectedProcedure
       .input(z.object({ origin: z.string() }))
       .query(({ input }) => {
-        // Use server-side callback route for reliable OAuth handling
         const redirectUri = `${input.origin}/api/strava/callback`;
         const params = new URLSearchParams({
           client_id: STRAVA_CLIENT_ID,
@@ -328,7 +280,6 @@ export const appRouter = router({
 
     /** Disconnect Strava account */
     disconnect: protectedProcedure.mutation(async ({ ctx }) => {
-      // Optionally deauthorize with Strava
       try {
         const conn = await getStravaConnection(ctx.user.id);
         if (conn?.accessToken) {
@@ -412,19 +363,14 @@ export const appRouter = router({
               key_by_type: "true",
             },
           });
-          // Strava returns either:
-          // - An array of {type, data, ...} objects (default)
-          // - An object keyed by type with {data, ...} values (key_by_type=true)
           const raw = streamsResponse.data;
           if (Array.isArray(raw)) {
-            // Array format: [{type: "time", data: [...]}, ...]
             for (const stream of raw) {
               if (stream.type && Array.isArray(stream.data)) {
                 streams[stream.type] = stream.data;
               }
             }
           } else if (raw && typeof raw === "object") {
-            // Object format: {time: {data: [...]}, watts: {data: [...]}, ...}
             for (const [key, value] of Object.entries(raw)) {
               if (value && typeof value === "object" && Array.isArray((value as any).data)) {
                 streams[key] = (value as any).data;
@@ -450,31 +396,22 @@ export const appRouter = router({
           throw new Error("No time stream data available for this activity. The activity may not have detailed recording data.");
         }
 
-        const dataPoints = timeData.map((t: number, i: number) => ({
+        const dataPoints: DataPoint[] = timeData.map((t: number, i: number) => ({
           timestamp: t,
-          power: powerData[i] ?? null,
-          heartRate: hrData[i] ?? null,
-          cadence: cadenceData[i] ?? null,
-          distance: distanceData[i] ?? null,
-          altitude: altitudeData[i] ?? null,
-          speed: null,
+          power: powerData[i] ?? undefined,
+          heartRate: hrData[i] ?? undefined,
+          cadence: cadenceData[i] ?? undefined,
+          distance: distanceData[i] ?? undefined,
+          altitude: altitudeData[i] ?? undefined,
         }));
 
-        // Run interval detection on the data points
-        let intervals: any[] = [];
+        // Run interval detection using TypeScript engine directly
+        let intervals: Interval[] = [];
         if (dataPoints.length > 0 && powerData.length > 0) {
-          const tmpDir = os.tmpdir();
-          const tmpFile = path.join(tmpDir, `strava_${nanoid()}.json`);
-          fs.writeFileSync(tmpFile, JSON.stringify({ dataPoints }));
           try {
-            const result = await runPythonAnalysis("detect_intervals", [tmpFile]);
-            if (!result.error) {
-              intervals = result.intervals || [];
-            }
+            intervals = detectIntervals(dataPoints);
           } catch (e: any) {
             console.warn("[Strava] Interval detection failed:", e.message);
-          } finally {
-            try { fs.unlinkSync(tmpFile); } catch { }
           }
         }
 

@@ -1,68 +1,59 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { execFile } from "child_process";
-import { promisify } from "util";
-import * as path from "path";
-import * as fs from "fs";
+import { describe, expect, it } from "vitest";
+import { detectIntervals, analyzeIntervalSet } from "./analysis/engine";
+import type { DataPoint, Interval } from "./analysis/engine";
 
-const execFileAsync = promisify(execFile);
+/**
+ * Generate synthetic ride data that mimics a structured workout:
+ * - 5 min warmup at ~150W
+ * - 6 × (2 min at ~370W + 3 min at ~160W)
+ * - 5 min cooldown at ~120W
+ */
+function generateTestData(): DataPoint[] {
+  const points: DataPoint[] = [];
+  let t = 0;
+  let hr = 100;
 
-// Test the Python analysis engine directly
-describe("Python FIT Parser Engine", () => {
-  const scriptPath = path.join(process.cwd(), "server", "analysis", "fit_parser.py");
-  const genScript = path.join(process.cwd(), "server", "analysis", "generate_test_fit.py");
-  const testFitPath = "/tmp/vitest_workout.fit";
-
-  // Generate test FIT file before tests
-  beforeEach(async () => {
-    if (!fs.existsSync(testFitPath)) {
-      await execFileAsync("python3", [genScript, testFitPath], { timeout: 30000 });
+  const addBlock = (durationSec: number, targetPower: number, hrTarget: number) => {
+    for (let i = 0; i < durationSec; i++) {
+      const power = targetPower + (Math.random() - 0.5) * 20;
+      // HR gradually approaches target
+      hr += (hrTarget - hr) * 0.05 + (Math.random() - 0.5) * 0.5;
+      hr = Math.max(80, Math.min(200, hr));
+      points.push({
+        timestamp: t,
+        power: Math.round(power),
+        heartRate: Math.round(hr),
+        cadence: 85 + Math.round(Math.random() * 10),
+      });
+      t++;
     }
-  });
+  };
 
-  it("parses a FIT file and returns session data", async () => {
-    const { stdout } = await execFileAsync("python3", [scriptPath, "parse", testFitPath], {
-      maxBuffer: 50 * 1024 * 1024,
-      timeout: 30000,
-    });
-    const result = JSON.parse(stdout);
+  // Warmup
+  addBlock(300, 150, 130);
 
-    // Verify session data
-    expect(result.session).toBeDefined();
-    expect(result.session.durationSeconds).toBeGreaterThan(0);
-    expect(result.session.avgPower).toBeGreaterThan(0);
-    expect(result.session.avgHeartRate).toBeGreaterThan(0);
-    expect(result.session.avgCadence).toBeGreaterThan(0);
-  });
+  // 6 intervals: 2min work + 3min rest
+  for (let i = 0; i < 6; i++) {
+    addBlock(120, 370, 175); // 2 min work
+    addBlock(180, 160, 140); // 3 min rest
+  }
 
-  it("extracts data points with power and heart rate", async () => {
-    const { stdout } = await execFileAsync("python3", [scriptPath, "parse", testFitPath], {
-      maxBuffer: 50 * 1024 * 1024,
-      timeout: 30000,
-    });
-    const result = JSON.parse(stdout);
+  // Cooldown
+  addBlock(300, 120, 110);
 
-    expect(result.dataPoints).toBeDefined();
-    expect(result.dataPoints.length).toBeGreaterThan(100);
+  return points;
+}
 
-    // Verify data point structure
-    const dp = result.dataPoints[0];
-    expect(dp).toHaveProperty("elapsed");
-    expect(dp).toHaveProperty("power");
-    expect(dp).toHaveProperty("heartRate");
-  });
+describe("TypeScript Analysis Engine", () => {
+  const testData = generateTestData();
 
-  it("detects structured intervals from the workout", async () => {
-    const { stdout } = await execFileAsync("python3", [scriptPath, "parse", testFitPath], {
-      maxBuffer: 50 * 1024 * 1024,
-      timeout: 30000,
-    });
-    const result = JSON.parse(stdout);
+  it("detects structured intervals from synthetic workout data", () => {
+    const intervals = detectIntervals(testData);
 
-    expect(result.intervals).toBeDefined();
-    expect(result.intervals.length).toBeGreaterThanOrEqual(5);
+    expect(intervals.length).toBeGreaterThanOrEqual(5);
 
     // Verify interval structure
-    const interval = result.intervals[0];
+    const interval = intervals[0];
     expect(interval).toHaveProperty("id");
     expect(interval).toHaveProperty("type");
     expect(interval).toHaveProperty("avgPower");
@@ -71,7 +62,7 @@ describe("Python FIT Parser Engine", () => {
     expect(interval).toHaveProperty("endElapsed");
 
     // Should detect work intervals (high power ~370W)
-    const workIntervals = result.intervals.filter((i: any) => i.type === "work");
+    const workIntervals = intervals.filter(i => i.type === "work");
     expect(workIntervals.length).toBeGreaterThanOrEqual(3);
 
     // Work intervals should have high power
@@ -80,32 +71,26 @@ describe("Python FIT Parser Engine", () => {
     }
   });
 
-  it("analyzes equivalent intervals and calculates HR drift", async () => {
-    // First parse
-    const { stdout: parseOut } = await execFileAsync("python3", [scriptPath, "parse", testFitPath], {
-      maxBuffer: 50 * 1024 * 1024,
-      timeout: 30000,
-    });
-    const parsed = JSON.parse(parseOut);
+  it("correctly classifies work and rest intervals", () => {
+    const intervals = detectIntervals(testData);
+    const workIntervals = intervals.filter(i => i.type === "work");
+    const restIntervals = intervals.filter(i => i.type === "rest");
 
-    // Write to temp file for analysis
-    const tmpPath = "/tmp/vitest_analysis_data.json";
-    fs.writeFileSync(tmpPath, JSON.stringify({
-      dataPoints: parsed.dataPoints,
-      intervals: parsed.intervals,
-    }));
+    expect(workIntervals.length).toBeGreaterThanOrEqual(3);
+    expect(restIntervals.length).toBeGreaterThanOrEqual(3);
 
-    // Find first work interval
-    const firstWorkIdx = parsed.intervals.findIndex((i: any) => i.type === "work");
+    // Work intervals should have significantly higher power than rest
+    const avgWorkPower = workIntervals.reduce((sum, i) => sum + i.avgPower, 0) / workIntervals.length;
+    const avgRestPower = restIntervals.reduce((sum, i) => sum + i.avgPower, 0) / restIntervals.length;
+    expect(avgWorkPower).toBeGreaterThan(avgRestPower * 1.5);
+  });
+
+  it("analyzes equivalent intervals and calculates HR drift", () => {
+    const intervals = detectIntervals(testData);
+    const firstWorkIdx = intervals.findIndex(i => i.type === "work");
     expect(firstWorkIdx).toBeGreaterThanOrEqual(0);
 
-    // Run analysis
-    const { stdout: analysisOut } = await execFileAsync(
-      "python3",
-      [scriptPath, "analyze", tmpPath, String(firstWorkIdx)],
-      { maxBuffer: 50 * 1024 * 1024, timeout: 30000 }
-    );
-    const analysis = JSON.parse(analysisOut);
+    const analysis = analyzeIntervalSet(testData, intervals, firstWorkIdx);
 
     // Verify equivalent intervals found
     expect(analysis.equivalentIndices).toBeDefined();
@@ -123,6 +108,12 @@ describe("Python FIT Parser Engine", () => {
       expect(d.avgHrSecondHalf).toBeGreaterThan(0);
       expect(typeof d.driftPercent).toBe("number");
     }
+  });
+
+  it("generates overlay data for interval comparison", () => {
+    const intervals = detectIntervals(testData);
+    const firstWorkIdx = intervals.findIndex(i => i.type === "work");
+    const analysis = analyzeIntervalSet(testData, intervals, firstWorkIdx);
 
     // Verify overlay data
     expect(analysis.overlayData).toBeDefined();
@@ -134,32 +125,12 @@ describe("Python FIT Parser Engine", () => {
       expect(seg.trace[0]).toHaveProperty("heartRate");
       expect(seg.trace[0]).toHaveProperty("power");
     }
-
-    // Clean up
-    fs.unlinkSync(tmpPath);
   });
 
-  it("calculates recovery metrics between work intervals", async () => {
-    const { stdout: parseOut } = await execFileAsync("python3", [scriptPath, "parse", testFitPath], {
-      maxBuffer: 50 * 1024 * 1024,
-      timeout: 30000,
-    });
-    const parsed = JSON.parse(parseOut);
-
-    const tmpPath = "/tmp/vitest_recovery_data.json";
-    fs.writeFileSync(tmpPath, JSON.stringify({
-      dataPoints: parsed.dataPoints,
-      intervals: parsed.intervals,
-    }));
-
-    const firstWorkIdx = parsed.intervals.findIndex((i: any) => i.type === "work");
-
-    const { stdout: analysisOut } = await execFileAsync(
-      "python3",
-      [scriptPath, "analyze", tmpPath, String(firstWorkIdx)],
-      { maxBuffer: 50 * 1024 * 1024, timeout: 30000 }
-    );
-    const analysis = JSON.parse(analysisOut);
+  it("calculates recovery metrics between work intervals", () => {
+    const intervals = detectIntervals(testData);
+    const firstWorkIdx = intervals.findIndex(i => i.type === "work");
+    const analysis = analyzeIntervalSet(testData, intervals, firstWorkIdx);
 
     // Verify recovery data
     expect(analysis.recovery).toBeDefined();
@@ -175,26 +146,21 @@ describe("Python FIT Parser Engine", () => {
     }
 
     expect(typeof analysis.recovery.avgRecoveryRate).toBe("number");
-
-    fs.unlinkSync(tmpPath);
   });
 
-  it("handles invalid file gracefully", async () => {
-    const invalidPath = "/tmp/invalid.fit";
-    fs.writeFileSync(invalidPath, "not a fit file");
+  it("handles data with no power gracefully", () => {
+    const noPowerData: DataPoint[] = Array.from({ length: 100 }, (_, i) => ({
+      timestamp: i,
+      heartRate: 120 + Math.round(Math.random() * 10),
+    }));
 
-    try {
-      const { stdout } = await execFileAsync("python3", [scriptPath, "parse", invalidPath], {
-        maxBuffer: 10 * 1024 * 1024,
-        timeout: 10000,
-      });
-      const result = JSON.parse(stdout);
-      expect(result.error).toBeDefined();
-    } catch (e: any) {
-      // Python exits with error code, which is acceptable
-      expect(e.code).toBeTruthy();
-    }
+    const intervals = detectIntervals(noPowerData);
+    // Should return empty or minimal intervals when no power data exists
+    expect(Array.isArray(intervals)).toBe(true);
+  });
 
-    fs.unlinkSync(invalidPath);
+  it("handles empty data gracefully", () => {
+    const intervals = detectIntervals([]);
+    expect(intervals).toEqual([]);
   });
 });
