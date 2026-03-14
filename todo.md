@@ -28,3 +28,5 @@
 - [x] Zwift API: ride browser showing Zwift activities with import button
 - [x] Zwift API: auto-import and parse imported rides
 - [x] Vitest tests for Zwift API integration and encryption
+- [x] Bug fix: Python SRE module mismatch - use absolute /usr/bin/python3.11 path
+- [x] Bug fix: Verified Manus OAuth sign-in is working (user was already logged in)

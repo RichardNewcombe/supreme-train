@@ -19,6 +19,9 @@ import { nanoid } from "nanoid";
 
 const execFileAsync = promisify(execFile);
 
+// Use absolute path to system Python to avoid uv-installed Python 3.13 SRE mismatch
+const PYTHON_BIN = fs.existsSync("/usr/bin/python3.11") ? "/usr/bin/python3.11" : "/usr/bin/python3";
+
 // Simple encryption for Zwift passwords using JWT_SECRET as key
 const ENCRYPTION_KEY = (process.env.JWT_SECRET || "default-key-change-me").padEnd(32, "0").slice(0, 32);
 
@@ -41,7 +44,7 @@ function decrypt(text: string): string {
 
 async function runPythonAnalysis(command: string, args: string[]): Promise<any> {
   const scriptPath = path.join(process.cwd(), "server", "analysis", "fit_parser.py");
-  const { stdout, stderr } = await execFileAsync("python3", [scriptPath, command, ...args], {
+  const { stdout, stderr } = await execFileAsync(PYTHON_BIN, [scriptPath, command, ...args], {
     maxBuffer: 100 * 1024 * 1024,
     timeout: 120000,
   });
@@ -51,7 +54,7 @@ async function runPythonAnalysis(command: string, args: string[]): Promise<any> 
 
 async function runZwiftApi(command: string, args: string[]): Promise<any> {
   const scriptPath = path.join(process.cwd(), "server", "analysis", "zwift_api.py");
-  const { stdout, stderr } = await execFileAsync("python3", [scriptPath, command, ...args], {
+  const { stdout, stderr } = await execFileAsync(PYTHON_BIN, [scriptPath, command, ...args], {
     maxBuffer: 10 * 1024 * 1024,
     timeout: 60000,
   });
