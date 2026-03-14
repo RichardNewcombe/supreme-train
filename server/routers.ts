@@ -151,6 +151,35 @@ export const appRouter = router({
         }
       }),
 
+    /** Re-detect intervals using the latest algorithm */
+    redetectIntervals: protectedProcedure
+      .input(z.object({ id: z.number() }))
+      .mutation(async ({ ctx, input }) => {
+        const ride = await getRideById(input.id, ctx.user.id);
+        if (!ride) throw new Error("Ride not found");
+        
+        const dataPoints = ride.dataPoints as any[];
+        if (!dataPoints || dataPoints.length === 0) {
+          throw new Error("No data points available for this ride");
+        }
+        
+        const tmpDir = os.tmpdir();
+        const tmpFile = path.join(tmpDir, `redetect_${nanoid()}.json`);
+        fs.writeFileSync(tmpFile, JSON.stringify({ dataPoints }));
+        
+        try {
+          const result = await runPythonAnalysis("detect_intervals", [tmpFile]);
+          if (result.error) throw new Error(`Detection error: ${result.error}`);
+          
+          const intervals = result.intervals || [];
+          await updateRide(input.id, { detectedIntervals: intervals });
+          
+          return { success: true, intervalCount: intervals.length };
+        } finally {
+          try { fs.unlinkSync(tmpFile); } catch { }
+        }
+      }),
+
     delete: protectedProcedure
       .input(z.object({ id: z.number() }))
       .mutation(async ({ ctx, input }) => {

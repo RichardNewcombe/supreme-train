@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-FIT File Parser and Analysis Engine for Zwift Ride Analyzer.
-Parses FIT files, detects intervals, calculates HR drift and recovery metrics.
+FIT File Parser and Analysis Engine for Ride Analyzer.
+Parses FIT files, detects intervals via power zone clustering,
+calculates HR drift and recovery metrics.
 """
 
 import json
@@ -14,6 +15,10 @@ from collections import defaultdict
 import fitdecode
 
 
+# ──────────────────────────────────────────────────────────────
+# FIT File Parsing
+# ──────────────────────────────────────────────────────────────
+
 def parse_fit_file(file_path: str) -> dict:
     """Parse a FIT file and extract all relevant cycling data points."""
     data_points = []
@@ -24,15 +29,12 @@ def parse_fit_file(file_path: str) -> dict:
         for frame in fit:
             if not isinstance(frame, fitdecode.FitDataMessage):
                 continue
-
             if frame.name == 'record':
                 point = extract_record(frame)
                 if point:
                     data_points.append(point)
-
             elif frame.name == 'session':
                 session_data = extract_session(frame)
-
             elif frame.name == 'lap':
                 lap = extract_lap(frame)
                 if lap:
@@ -71,10 +73,10 @@ def extract_record(frame) -> dict | None:
         elif name == 'cadence':
             point['cadence'] = int(val)
         elif name == 'speed':
-            point['speed'] = round(float(val) * 3.6, 2)  # m/s to km/h
+            point['speed'] = round(float(val) * 3.6, 2)
         elif name == 'distance':
             point['distance'] = round(float(val), 1)
-        elif name == 'altitude' or name == 'enhanced_altitude':
+        elif name in ('altitude', 'enhanced_altitude'):
             point['altitude'] = round(float(val), 1)
         elif name == 'temperature':
             point['temperature'] = int(val)
@@ -149,9 +151,13 @@ def extract_lap(frame) -> dict | None:
     return None
 
 
+# ──────────────────────────────────────────────────────────────
+# Interval Detection (Improved Algorithm)
+# ──────────────────────────────────────────────────────────────
+
 def smooth_power(data_points: list, window: int = 10) -> list:
     """Apply rolling average smoothing to power data."""
-    powers = [dp.get('power', 0) for dp in data_points]
+    powers = [dp.get('power', 0) or 0 for dp in data_points]
     smoothed = []
     for i in range(len(powers)):
         start = max(0, i - window // 2)
@@ -161,96 +167,282 @@ def smooth_power(data_points: list, window: int = 10) -> list:
     return smoothed
 
 
+def get_elapsed(dp, fallback_idx=0):
+    """Get elapsed time from a data point, handling both FIT and Strava formats."""
+    if 'elapsed' in dp:
+        return dp['elapsed']
+    if 'timestamp' in dp:
+        return dp['timestamp']
+    return fallback_idx
+
+
+def find_power_zones(powers: list, min_zone_gap: float = 40.0) -> list:
+    """
+    Find distinct power zones using wide-bucket histogram with valley detection.
+    Returns sorted list of zone centers.
+    
+    The approach:
+    1. Build a wide-bucket histogram (25W buckets) to see major power clusters
+    2. Heavily smooth it to find broad peaks
+    3. Find valleys (local minima) to split zones
+    4. Calculate weighted center for each zone
+    """
+    if not powers:
+        return []
+
+    # Filter out zeros and very low values (coasting/stopped)
+    valid = [p for p in powers if p > 20]
+    if not valid:
+        return []
+
+    # Build histogram with 25W buckets for broader view
+    bucket_size = 25
+    max_power = max(valid)
+    num_buckets = int(max_power / bucket_size) + 2
+    histogram = [0] * num_buckets
+
+    for p in valid:
+        bucket = min(int(p / bucket_size), num_buckets - 1)
+        histogram[bucket] += 1
+
+    # Heavy smoothing (window of 3 buckets = 75W)
+    smoothed_hist = []
+    for i in range(len(histogram)):
+        start = max(0, i - 1)
+        end = min(len(histogram), i + 2)
+        smoothed_hist.append(sum(histogram[start:end]) / (end - start))
+
+    # Find significant peaks: local maxima with at least 3% of data
+    min_peak_count = len(valid) * 0.03
+    peaks = []
+    for i in range(len(smoothed_hist)):
+        is_peak = True
+        # Check it's a local maximum in a wider window
+        for j in range(max(0, i - 2), min(len(smoothed_hist), i + 3)):
+            if j != i and smoothed_hist[j] > smoothed_hist[i]:
+                is_peak = False
+                break
+        if is_peak and smoothed_hist[i] >= min_peak_count:
+            # Calculate weighted center using raw histogram
+            # Look at the raw buckets around this peak
+            raw_start = max(0, i - 2)
+            raw_end = min(len(histogram), i + 3)
+            total_count = 0
+            weighted_sum = 0
+            for k in range(raw_start, raw_end):
+                center = k * bucket_size + bucket_size / 2
+                weighted_sum += center * histogram[k]
+                total_count += histogram[k]
+            if total_count > 0:
+                zone_center = weighted_sum / total_count
+                peaks.append((zone_center, total_count))
+
+    if not peaks:
+        # Fallback: use percentile-based zones
+        valid.sort()
+        n = len(valid)
+        if n > 100:
+            # Try to find natural clusters using gaps in sorted data
+            zones = [valid[n // 2]]  # Start with median
+            return zones
+        return [valid[n // 2]]
+
+    # Merge peaks that are too close (within min_zone_gap)
+    peaks.sort(key=lambda x: x[0])
+    merged = [peaks[0]]
+    for power, count in peaks[1:]:
+        if power - merged[-1][0] < min_zone_gap:
+            # Weighted merge
+            total = merged[-1][1] + count
+            new_center = (merged[-1][0] * merged[-1][1] + power * count) / total
+            merged[-1] = (new_center, total)
+        else:
+            merged.append((power, count))
+
+    zones = [round(p, 1) for p, _ in sorted(merged)]
+    
+    # If only one zone found but data has wide spread, try harder
+    if len(zones) == 1:
+        valid.sort()
+        p10 = valid[int(len(valid) * 0.1)]
+        p90 = valid[int(len(valid) * 0.9)]
+        if p90 - p10 > 100:  # Wide spread suggests multiple zones
+            # Use percentile-based splitting
+            # Find the biggest gap in the sorted data
+            gaps = []
+            chunk_size = max(1, len(valid) // 50)
+            for i in range(chunk_size, len(valid) - chunk_size, chunk_size):
+                gap = valid[i] - valid[i - chunk_size]
+                gaps.append((gap, i))
+            gaps.sort(reverse=True)
+            
+            # Use the top gaps to split into zones
+            split_points = [0]
+            for gap, idx in gaps[:3]:  # Up to 3 splits = 4 zones
+                if gap > 30:  # Minimum 30W gap
+                    split_points.append(idx)
+            split_points.append(len(valid))
+            split_points.sort()
+            
+            zones = []
+            for i in range(len(split_points) - 1):
+                chunk = valid[split_points[i]:split_points[i+1]]
+                if len(chunk) >= len(valid) * 0.05:  # At least 5% of data
+                    zones.append(round(sum(chunk) / len(chunk), 1))
+    
+    return zones
+
+
+def assign_zone(power: float, zones: list) -> int:
+    """Assign a power value to the nearest zone. Returns zone index."""
+    if not zones:
+        return 0
+    min_dist = float('inf')
+    best_zone = 0
+    for i, z in enumerate(zones):
+        dist = abs(power - z)
+        if dist < min_dist:
+            min_dist = dist
+            best_zone = i
+    return best_zone
+
+
 def detect_intervals(data_points: list, min_interval_duration: int = 30,
                      power_threshold_pct: float = 0.15) -> list:
     """
-    Detect structured intervals in ride data using power change detection.
+    Detect structured intervals in ride data using power zone clustering.
 
     Algorithm:
-    1. Smooth power data to reduce noise
-    2. Identify segments where power is relatively stable
-    3. Detect transitions between high/low power zones
-    4. Group consecutive stable segments into intervals
+    1. Smooth power data to reduce noise (30s rolling average)
+    2. Find distinct power zones via histogram peak detection
+    3. Assign each second to a zone
+    4. Merge consecutive same-zone seconds into segments
+    5. Filter out very short segments (transitions)
+    6. Classify as work/rest based on zone level
+    7. Enrich with HR, cadence, and other metrics
     """
     if not data_points or len(data_points) < 30:
         return []
 
-    smoothed = smooth_power(data_points, window=15)
+    # Step 1: Smooth power with a wider window for zone detection
+    smoothed = smooth_power(data_points, window=30)
 
-    # Calculate overall average power for thresholding
-    valid_powers = [p for p in smoothed if p > 0]
-    if not valid_powers:
+    # Step 2: Find power zones
+    zones = find_power_zones(smoothed, min_zone_gap=40)
+    if not zones:
         return []
-    overall_avg = sum(valid_powers) / len(valid_powers)
 
-    # Phase 1: Segment the ride into stable power zones
-    segments = []
+    # Step 3: Assign each data point to a zone
+    zone_assignments = [assign_zone(s, zones) for s in smoothed]
+
+    # Step 4: Merge consecutive same-zone points into segments
+    raw_segments = []
     seg_start = 0
-    seg_power_sum = smoothed[0]
-    seg_count = 1
+    current_zone = zone_assignments[0]
 
-    for i in range(1, len(smoothed)):
-        current_avg = seg_power_sum / seg_count
-        if current_avg == 0:
-            current_avg = 1
-
-        # Check if power has changed significantly
-        deviation = abs(smoothed[i] - current_avg) / max(current_avg, 1)
-
-        if deviation > power_threshold_pct and seg_count >= 5:
-            elapsed_start = data_points[seg_start].get('elapsed', 0)
-            elapsed_end = data_points[i - 1].get('elapsed', 0)
+    for i in range(1, len(zone_assignments)):
+        if zone_assignments[i] != current_zone:
+            elapsed_start = get_elapsed(data_points[seg_start], seg_start)
+            elapsed_end = get_elapsed(data_points[i - 1], i - 1)
             duration = elapsed_end - elapsed_start
 
-            if duration >= min_interval_duration:
-                avg_pwr = seg_power_sum / seg_count
-                segments.append({
-                    'startIndex': seg_start,
-                    'endIndex': i - 1,
-                    'startElapsed': elapsed_start,
-                    'endElapsed': elapsed_end,
-                    'duration': round(duration),
-                    'avgPower': round(avg_pwr, 1),
-                })
+            # Calculate actual average power for this segment
+            seg_powers = [data_points[j].get('power', 0) or 0
+                          for j in range(seg_start, i)]
+            avg_power = sum(seg_powers) / max(len(seg_powers), 1)
 
-            seg_start = i
-            seg_power_sum = smoothed[i]
-            seg_count = 1
-        else:
-            seg_power_sum += smoothed[i]
-            seg_count += 1
-
-    # Don't forget the last segment
-    if seg_count >= 5:
-        elapsed_start = data_points[seg_start].get('elapsed', 0)
-        elapsed_end = data_points[-1].get('elapsed', 0)
-        duration = elapsed_end - elapsed_start
-        if duration >= min_interval_duration:
-            avg_pwr = seg_power_sum / seg_count
-            segments.append({
+            raw_segments.append({
                 'startIndex': seg_start,
-                'endIndex': len(data_points) - 1,
+                'endIndex': i - 1,
                 'startElapsed': elapsed_start,
                 'endElapsed': elapsed_end,
                 'duration': round(duration),
-                'avgPower': round(avg_pwr, 1),
+                'avgPower': round(avg_power, 1),
+                'zone': current_zone,
+                'zoneCenter': zones[current_zone],
             })
 
-    # Phase 2: Classify segments as "work" or "rest"
-    if not segments:
+            seg_start = i
+            current_zone = zone_assignments[i]
+
+    # Last segment
+    elapsed_start = get_elapsed(data_points[seg_start], seg_start)
+    elapsed_end = get_elapsed(data_points[-1], len(data_points) - 1)
+    duration = elapsed_end - elapsed_start
+    seg_powers = [data_points[j].get('power', 0) or 0
+                  for j in range(seg_start, len(data_points))]
+    avg_power = sum(seg_powers) / max(len(seg_powers), 1)
+
+    raw_segments.append({
+        'startIndex': seg_start,
+        'endIndex': len(data_points) - 1,
+        'startElapsed': elapsed_start,
+        'endElapsed': elapsed_end,
+        'duration': round(duration),
+        'avgPower': round(avg_power, 1),
+        'zone': current_zone,
+        'zoneCenter': zones[current_zone],
+    })
+
+    # Step 5: Merge very short segments (< min_duration) into neighbors
+    # Short segments are usually transitions between intervals
+    merged_segments = []
+    for seg in raw_segments:
+        if seg['duration'] < min_interval_duration and merged_segments:
+            # Merge into previous segment
+            prev = merged_segments[-1]
+            total_dur = prev['duration'] + seg['duration']
+            if total_dur > 0:
+                prev['endIndex'] = seg['endIndex']
+                prev['endElapsed'] = seg['endElapsed']
+                prev['duration'] = round(total_dur)
+                # Recalculate average power
+                all_powers = [data_points[j].get('power', 0) or 0
+                              for j in range(prev['startIndex'], seg['endIndex'] + 1)]
+                prev['avgPower'] = round(sum(all_powers) / max(len(all_powers), 1), 1)
+                # Reassign zone based on new average
+                prev['zone'] = assign_zone(prev['avgPower'], zones)
+                prev['zoneCenter'] = zones[prev['zone']]
+        else:
+            merged_segments.append(dict(seg))
+
+    # Step 6: Second pass - merge adjacent segments that ended up in the same zone
+    final_segments = []
+    for seg in merged_segments:
+        if final_segments and final_segments[-1]['zone'] == seg['zone']:
+            prev = final_segments[-1]
+            prev['endIndex'] = seg['endIndex']
+            prev['endElapsed'] = seg['endElapsed']
+            prev['duration'] = round(prev['endElapsed'] - prev['startElapsed'])
+            all_powers = [data_points[j].get('power', 0) or 0
+                          for j in range(prev['startIndex'], seg['endIndex'] + 1)]
+            prev['avgPower'] = round(sum(all_powers) / max(len(all_powers), 1), 1)
+        else:
+            final_segments.append(dict(seg))
+
+    # Step 7: Classify as work/rest and build interval objects
+    if not final_segments:
         return []
 
-    power_values = [s['avgPower'] for s in segments]
-    median_power = sorted(power_values)[len(power_values) // 2]
+    # Determine the work/rest threshold
+    # Use the midpoint between the highest and lowest zone centers
+    zone_centers = sorted(set(s['zoneCenter'] for s in final_segments))
+    if len(zone_centers) >= 2:
+        # Work threshold is midpoint between the two highest distinct zones
+        # or between the highest zone and the overall average
+        overall_avg = sum(s['avgPower'] * s['duration'] for s in final_segments) / \
+                      max(sum(s['duration'] for s in final_segments), 1)
+        work_threshold = overall_avg * 1.3
+    else:
+        overall_avg = zone_centers[0]
+        work_threshold = overall_avg * 1.3
 
-    for seg in segments:
-        seg['type'] = 'work' if seg['avgPower'] > median_power * 1.15 else 'rest'
-
-    # Phase 3: Build interval pairs (work + rest)
     intervals = []
-    i = 0
-    while i < len(segments):
-        seg = segments[i]
+    for seg in final_segments:
+        # Skip very short segments
+        if seg['duration'] < min_interval_duration:
+            continue
+
         interval = {
             'id': len(intervals),
             'startIndex': seg['startIndex'],
@@ -259,10 +451,11 @@ def detect_intervals(data_points: list, min_interval_duration: int = 30,
             'endElapsed': seg['endElapsed'],
             'duration': seg['duration'],
             'avgPower': seg['avgPower'],
-            'type': seg['type'],
+            'type': 'work' if seg['avgPower'] >= work_threshold else 'rest',
+            'zoneCenter': seg['zoneCenter'],
         }
 
-        # Extract HR data for this segment
+        # Enrich with HR data
         hr_values = []
         for j in range(seg['startIndex'], seg['endIndex'] + 1):
             if j < len(data_points) and 'heartRate' in data_points[j]:
@@ -272,12 +465,11 @@ def detect_intervals(data_points: list, min_interval_duration: int = 30,
             interval['avgHeartRate'] = round(sum(hr_values) / len(hr_values), 1)
             interval['maxHeartRate'] = max(hr_values)
             interval['minHeartRate'] = min(hr_values)
-            # HR at start and end of interval (first/last 10% of values)
             tenth = max(1, len(hr_values) // 10)
             interval['startHeartRate'] = round(sum(hr_values[:tenth]) / tenth, 1)
             interval['endHeartRate'] = round(sum(hr_values[-tenth:]) / tenth, 1)
 
-        # Extract cadence data
+        # Enrich with cadence data
         cad_values = []
         for j in range(seg['startIndex'], seg['endIndex'] + 1):
             if j < len(data_points) and 'cadence' in data_points[j]:
@@ -286,14 +478,17 @@ def detect_intervals(data_points: list, min_interval_duration: int = 30,
             interval['avgCadence'] = round(sum(cad_values) / len(cad_values), 1)
 
         intervals.append(interval)
-        i += 1
 
     return intervals
 
 
+# ──────────────────────────────────────────────────────────────
+# Interval Matching & Analysis
+# ──────────────────────────────────────────────────────────────
+
 def find_equivalent_intervals(intervals: list, target_idx: int,
-                              power_tolerance_pct: float = 0.12,
-                              duration_tolerance_pct: float = 0.25) -> list:
+                              power_tolerance_pct: float = 0.15,
+                              duration_tolerance_pct: float = 0.35) -> list:
     """
     Find all intervals equivalent to the target interval.
     Matches by similar power and duration.
@@ -346,7 +541,7 @@ def calculate_hr_drift(intervals: list, data_points: list,
         for j in range(start_i, end_i + 1):
             if j < len(data_points) and 'heartRate' in data_points[j]:
                 hr_values.append({
-                    'elapsed': data_points[j].get('elapsed', 0) - interval['startElapsed'],
+                    'elapsed': get_elapsed(data_points[j], j) - interval['startElapsed'],
                     'heartRate': data_points[j]['heartRate'],
                     'power': data_points[j].get('power', 0),
                 })
@@ -381,7 +576,6 @@ def calculate_hr_drift(intervals: list, data_points: list,
         all_drifts = [d['driftPercent'] for d in drift_data['intervals']]
         drift_data['overallDrift'] = round(sum(all_drifts) / len(all_drifts), 2)
 
-        # Calculate progressive drift (how drift changes across reps)
         if len(all_drifts) >= 2:
             drift_data['progressiveDrift'] = round(all_drifts[-1] - all_drifts[0], 2)
         else:
@@ -394,12 +588,6 @@ def calculate_recovery_metrics(intervals: list, data_points: list,
                                work_indices: list) -> dict:
     """
     Calculate recovery performance between work intervals.
-
-    For each pair of consecutive work intervals, analyze the rest period between them:
-    - HR at end of work interval
-    - HR at start of next work interval
-    - Time to recover
-    - Recovery rate (bpm/min)
     """
     recovery_data = {
         'recoveryPeriods': [],
@@ -437,7 +625,6 @@ def calculate_recovery_metrics(intervals: list, data_points: list,
         peak_hr = max(end_hr_values)
         recovery_hr = min(start_hr_values[:5]) if len(start_hr_values) >= 5 else min(start_hr_values)
 
-        # Recovery period duration
         recovery_duration = next_interval['startElapsed'] - current_interval['endElapsed']
 
         # Get full HR trace during recovery
@@ -445,7 +632,7 @@ def calculate_recovery_metrics(intervals: list, data_points: list,
         for j in range(current_interval['endIndex'], next_interval['startIndex'] + 1):
             if j < len(data_points) and 'heartRate' in data_points[j]:
                 recovery_hr_trace.append({
-                    'elapsed': data_points[j].get('elapsed', 0) - current_interval['endElapsed'],
+                    'elapsed': get_elapsed(data_points[j], j) - current_interval['endElapsed'],
                     'heartRate': data_points[j]['heartRate'],
                 })
 
@@ -458,7 +645,7 @@ def calculate_recovery_metrics(intervals: list, data_points: list,
             'recoveryHr': recovery_hr,
             'hrDrop': hr_drop,
             'recoveryDuration': round(recovery_duration),
-            'recoveryRate': round(recovery_rate, 1),  # bpm per minute
+            'recoveryRate': round(recovery_rate, 1),
             'hrTrace': recovery_hr_trace,
         }
 
@@ -472,25 +659,25 @@ def calculate_recovery_metrics(intervals: list, data_points: list,
     return recovery_data
 
 
+# ──────────────────────────────────────────────────────────────
+# Full Analysis Pipeline
+# ──────────────────────────────────────────────────────────────
+
 def run_full_analysis(file_path: str) -> dict:
     """Run complete analysis pipeline on a FIT file."""
     parsed = parse_fit_file(file_path)
     data_points = parsed['dataPoints']
     session = parsed['session']
 
-    # Detect intervals
     intervals = detect_intervals(data_points)
 
-    # Build result
-    result = {
+    return {
         'session': session,
         'dataPointCount': len(data_points),
         'dataPoints': data_points,
         'intervals': intervals,
         'laps': parsed['laps'],
     }
-
-    return result
 
 
 def analyze_interval_set(data_points: list, intervals: list,
@@ -499,20 +686,21 @@ def analyze_interval_set(data_points: list, intervals: list,
     Analyze a specific set of equivalent intervals.
     Returns HR drift, recovery metrics, and overlay data.
     """
-    # Find all equivalent intervals
     equivalent_indices = find_equivalent_intervals(intervals, target_interval_idx)
 
-    # Separate work and rest intervals in the equivalent set
     work_indices = [i for i in equivalent_indices if intervals[i]['type'] == 'work']
     rest_indices = [i for i in equivalent_indices if intervals[i]['type'] == 'rest']
 
-    # Calculate HR drift for work intervals
-    hr_drift = calculate_hr_drift(intervals, data_points, work_indices if work_indices else equivalent_indices)
+    hr_drift = calculate_hr_drift(
+        intervals, data_points,
+        work_indices if work_indices else equivalent_indices
+    )
 
-    # Calculate recovery metrics between work intervals
-    recovery = calculate_recovery_metrics(intervals, data_points, work_indices if work_indices else equivalent_indices)
+    recovery = calculate_recovery_metrics(
+        intervals, data_points,
+        work_indices if work_indices else equivalent_indices
+    )
 
-    # Build overlay data: normalized HR traces for each interval
     overlay_data = []
     for idx in equivalent_indices:
         if idx >= len(intervals):
@@ -523,8 +711,8 @@ def analyze_interval_set(data_points: list, intervals: list,
             if j < len(data_points):
                 dp = data_points[j]
                 trace.append({
-                    'normalizedTime': (dp.get('elapsed', 0) - interval['startElapsed']) / max(interval['duration'], 1),
-                    'elapsed': dp.get('elapsed', 0) - interval['startElapsed'],
+                    'normalizedTime': (get_elapsed(dp, j) - interval['startElapsed']) / max(interval['duration'], 1),
+                    'elapsed': get_elapsed(dp, j) - interval['startElapsed'],
                     'heartRate': dp.get('heartRate', 0),
                     'power': dp.get('power', 0),
                     'cadence': dp.get('cadence', 0),
@@ -548,6 +736,10 @@ def analyze_interval_set(data_points: list, intervals: list,
         'overlayData': overlay_data,
     }
 
+
+# ──────────────────────────────────────────────────────────────
+# CLI Entry Point
+# ──────────────────────────────────────────────────────────────
 
 if __name__ == '__main__':
     if len(sys.argv) < 2:

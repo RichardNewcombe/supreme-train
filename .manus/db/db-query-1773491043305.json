@@ -1,0 +1,22 @@
+{
+  "query": "SELECT id, name, source, rideDate, durationSeconds, avgPower, maxPower, avgHeartRate, JSON_LENGTH(dataPoints) as numDataPoints, JSON_LENGTH(detectedIntervals) as numIntervals FROM rides ORDER BY id DESC LIMIT 5;",
+  "command": "mysql --batch --raw --column-names --default-character-set=utf8mb4 --host gateway04.us-east-1.prod.aws.tidbcloud.com --port 4000 --user j98kHo4pjiwoop4.bb1c58bcff4e --database bmgb9T2Ycc4dLj8MpbRH4p --execute SELECT id, name, source, rideDate, durationSeconds, avgPower, maxPower, avgHeartRate, JSON_LENGTH(dataPoints) as numDataPoints, JSON_LENGTH(detectedIntervals) as numIntervals FROM rides ORDER BY id DESC LIMIT 5;",
+  "rows": [
+    {
+      "id": "1",
+      "name": "Zwift - #8",
+      "source": "strava",
+      "rideDate": "2026-03-13 16:30:26",
+      "durationSeconds": "4056",
+      "avgPower": "199.5",
+      "maxPower": "401",
+      "avgHeartRate": "146.1",
+      "numDataPoints": "3899",
+      "numIntervals": "0"
+    }
+  ],
+  "messages": [],
+  "stdout": "id\tname\tsource\trideDate\tdurationSeconds\tavgPower\tmaxPower\tavgHeartRate\tnumDataPoints\tnumIntervals\n1\tZwift - #8\tstrava\t2026-03-13 16:30:26\t4056\t199.5\t401\t146.1\t3899\t0\n",
+  "stderr": "",
+  "execution_time_ms": 411
+}

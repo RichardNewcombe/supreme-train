@@ -1,0 +1,18 @@
+{
+  "query": "SELECT id, name, JSON_LENGTH(dataPoints) as numPoints, JSON_LENGTH(detectedIntervals) as numIntervals, SUBSTRING(JSON_EXTRACT(dataPoints, '$[0]'), 1, 200) as firstPoint, SUBSTRING(JSON_EXTRACT(dataPoints, '$[100]'), 1, 200) as point100 FROM rides WHERE id = (SELECT MAX(id) FROM rides);",
+  "command": "mysql --batch --raw --column-names --default-character-set=utf8mb4 --host gateway04.us-east-1.prod.aws.tidbcloud.com --port 4000 --user j98kHo4pjiwoop4.bb1c58bcff4e --database bmgb9T2Ycc4dLj8MpbRH4p --execute SELECT id, name, JSON_LENGTH(dataPoints) as numPoints, JSON_LENGTH(detectedIntervals) as numIntervals, SUBSTRING(JSON_EXTRACT(dataPoints, '$[0]'), 1, 200) as firstPoint, SUBSTRING(JSON_EXTRACT(dataPoints, '$[100]'), 1, 200) as point100 FROM rides WHERE id = (SELECT MAX(id) FROM rides);",
+  "rows": [
+    {
+      "id": "1",
+      "name": "Zwift - #8",
+      "numPoints": "3899",
+      "numIntervals": "0",
+      "firstPoint": "{\"altitude\": 76.4, \"cadence\": 77, \"distance\": 0.4, \"heartRate\": 108, \"power\": 80, \"speed\": null, \"timestamp\": 0}",
+      "point100": "{\"altitude\": 64.4, \"cadence\": 78, \"distance\": 844.3, \"heartRate\": 119, \"power\": 104, \"speed\": null, \"timestamp\": 100}"
+    }
+  ],
+  "messages": [],
+  "stdout": "id\tname\tnumPoints\tnumIntervals\tfirstPoint\tpoint100\n1\tZwift - #8\t3899\t0\t{\"altitude\": 76.4, \"cadence\": 77, \"distance\": 0.4, \"heartRate\": 108, \"power\": 80, \"speed\": null, \"timestamp\": 0}\t{\"altitude\": 64.4, \"cadence\": 78, \"distance\": 844.3, \"heartRate\": 119, \"power\": 104, \"speed\": null, \"timestamp\": 100}\n",
+  "stderr": "",
+  "execution_time_ms": 349
+}

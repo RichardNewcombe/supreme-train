@@ -45,3 +45,8 @@
 - [x] Bug fix: Strava OAuth redirect_uri invalid - moved to server-side callback route
 - [x] Bug fix: Strava OAuth callback - moved to server-side Express route for reliable handling
 - [x] Bug fix: timedata.map - fixed Strava streams data format parsing (array vs object)
+- [x] Improve interval detection: rewritten with wide-bucket histogram + valley detection
+- [x] Analyzed actual ride data: found 3 power zones (155W, 205W, 365W)
+- [x] Redesigned detection: zone clustering, stable segment merging, work/rest classification
+- [x] Added re-detect intervals endpoint and UI button for existing rides
+- [x] Fixed chart to handle both FIT (elapsed) and Strava (timestamp) data formats

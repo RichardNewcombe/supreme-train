@@ -8,7 +8,7 @@ import {
   Loader2, Gauge, TrendingUp
 } from "lucide-react";
 import { useLocation, useParams } from "wouter";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { toast } from "sonner";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -50,6 +50,18 @@ export default function RideDetailPage() {
 
   const { data: ride, isLoading } = trpc.rides.get.useQuery({ id: rideId });
 
+  const utils = trpc.useUtils();
+
+  const redetectMutation = trpc.rides.redetectIntervals.useMutation({
+    onSuccess: (data) => {
+      toast.success(`Re-detected ${data.intervalCount} intervals`);
+      utils.rides.get.invalidate({ id: rideId });
+    },
+    onError: (err) => {
+      toast.error("Re-detection failed: " + err.message);
+    },
+  });
+
   const analyzeMutation = trpc.analysis.analyzeInterval.useMutation({
     onSuccess: (data) => {
       toast.success("Analysis complete!");
@@ -71,13 +83,17 @@ export default function RideDetailPage() {
   }, [ride]);
 
   const chartData = useMemo(() => {
-    return downsample(dataPoints).map(dp => ({
-      elapsed: dp.elapsed,
-      time: formatElapsed(dp.elapsed),
-      power: dp.power || 0,
-      heartRate: dp.heartRate || 0,
-      cadence: dp.cadence || 0,
-    }));
+    return downsample(dataPoints).map(dp => {
+      // Handle both FIT format (elapsed) and Strava format (timestamp)
+      const elapsed = dp.elapsed ?? dp.timestamp ?? 0;
+      return {
+        elapsed,
+        time: formatElapsed(elapsed),
+        power: dp.power || 0,
+        heartRate: dp.heartRate || 0,
+        cadence: dp.cadence || 0,
+      };
+    });
   }, [dataPoints]);
 
   const workIntervals = useMemo(() => intervals.filter((i: any) => i.type === "work"), [intervals]);
@@ -268,6 +284,20 @@ export default function RideDetailPage() {
               Detected Intervals
               <Badge variant="secondary" className="ml-1">{intervals.length}</Badge>
             </CardTitle>
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5 text-xs"
+              onClick={() => redetectMutation.mutate({ id: rideId })}
+              disabled={redetectMutation.isPending}
+            >
+              {redetectMutation.isPending ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Activity className="h-3 w-3" />
+              )}
+              Re-detect Intervals
+            </Button>
           </div>
           <p className="text-xs text-muted-foreground mt-1">
             Click "Analyze" on any interval to find all equivalent intervals and compare heart rate drift and recovery
