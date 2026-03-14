@@ -1,0 +1,9 @@
+{
+  "query": "CREATE TABLE IF NOT EXISTS `strava_connections` (\n\t`id` int AUTO_INCREMENT NOT NULL,\n\t`userId` int NOT NULL,\n\t`stravaAthleteId` bigint NOT NULL,\n\t`athleteName` varchar(256),\n\t`athleteProfileUrl` text,\n\t`accessToken` text NOT NULL,\n\t`refreshToken` text NOT NULL,\n\t`tokenExpiresAt` timestamp NOT NULL,\n\t`isConnected` int NOT NULL DEFAULT 1,\n\t`lastSyncAt` timestamp,\n\t`createdAt` timestamp NOT NULL DEFAULT (now()),\n\t`updatedAt` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,\n\tCONSTRAINT `strava_connections_id` PRIMARY KEY(`id`),\n\tCONSTRAINT `strava_connections_userId_unique` UNIQUE(`userId`)\n);\nALTER TABLE `rides` MODIFY COLUMN `source` enum('upload','strava') NOT NULL DEFAULT 'upload';\nALTER TABLE `rides` ADD COLUMN `externalId` varchar(128);",
+  "command": "mysql --batch --raw --column-names --default-character-set=utf8mb4 --host gateway04.us-east-1.prod.aws.tidbcloud.com --port 4000 --user j98kHo4pjiwoop4.bb1c58bcff4e --database bmgb9T2Ycc4dLj8MpbRH4p --execute CREATE TABLE IF NOT EXISTS `strava_connections` (\n\t`id` int AUTO_INCREMENT NOT NULL,\n\t`userId` int NOT NULL,\n\t`stravaAthleteId` bigint NOT NULL,\n\t`athleteName` varchar(256),\n\t`athleteProfileUrl` text,\n\t`accessToken` text NOT NULL,\n\t`refreshToken` text NOT NULL,\n\t`tokenExpiresAt` timestamp NOT NULL,\n\t`isConnected` int NOT NULL DEFAULT 1,\n\t`lastSyncAt` timestamp,\n\t`createdAt` timestamp NOT NULL DEFAULT (now()),\n\t`updatedAt` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,\n\tCONSTRAINT `strava_connections_id` PRIMARY KEY(`id`),\n\tCONSTRAINT `strava_connections_userId_unique` UNIQUE(`userId`)\n);\nALTER TABLE `rides` MODIFY COLUMN `source` enum('upload','strava') NOT NULL DEFAULT 'upload';\nALTER TABLE `rides` ADD COLUMN `externalId` varchar(128);",
+  "rows": [],
+  "messages": [],
+  "stdout": "",
+  "stderr": "",
+  "execution_time_ms": 2532
+}

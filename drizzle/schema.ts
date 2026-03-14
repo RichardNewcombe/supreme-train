@@ -19,8 +19,10 @@ export const rides = mysqlTable("rides", {
   id: int("id").autoincrement().primaryKey(),
   userId: int("userId").notNull(),
   name: varchar("name", { length: 512 }).notNull(),
-  source: mysqlEnum("source", ["upload", "zwift_api"]).default("upload").notNull(),
-  /** S3 key for the original FIT file */
+  source: mysqlEnum("source", ["upload", "strava"]).default("upload").notNull(),
+  /** External activity ID (e.g. Strava activity ID) */
+  externalId: varchar("externalId", { length: 128 }),
+  /** S3 key for the original FIT file (if uploaded) */
   fitFileKey: varchar("fitFileKey", { length: 512 }),
   fitFileUrl: text("fitFileUrl"),
   /** Ride metadata */
@@ -65,26 +67,24 @@ export const analyses = mysqlTable("analyses", {
 export type Analysis = typeof analyses.$inferSelect;
 export type InsertAnalysis = typeof analyses.$inferInsert;
 
-export const zwiftConnections = mysqlTable("zwift_connections", {
+export const stravaConnections = mysqlTable("strava_connections", {
   id: int("id").autoincrement().primaryKey(),
   userId: int("userId").notNull().unique(),
-  zwiftUsername: varchar("zwiftUsername", { length: 320 }).notNull(),
-  /** Encrypted password stored securely */
-  zwiftPasswordEnc: text("zwiftPasswordEnc").notNull(),
-  /** Zwift player ID from profile */
-  zwiftPlayerId: bigint("zwiftPlayerId", { mode: "number" }),
-  zwiftFirstName: varchar("zwiftFirstName", { length: 128 }),
-  zwiftLastName: varchar("zwiftLastName", { length: 128 }),
-  /** Token data */
-  accessToken: text("accessToken"),
-  refreshToken: text("refreshToken"),
-  tokenExpiresAt: timestamp("tokenExpiresAt"),
+  /** Strava athlete ID */
+  stravaAthleteId: bigint("stravaAthleteId", { mode: "number" }).notNull(),
+  /** Athlete display name */
+  athleteName: varchar("athleteName", { length: 256 }),
+  athleteProfileUrl: text("athleteProfileUrl"),
+  /** OAuth tokens */
+  accessToken: text("accessToken").notNull(),
+  refreshToken: text("refreshToken").notNull(),
+  tokenExpiresAt: timestamp("tokenExpiresAt").notNull(),
   /** Connection status */
-  isConnected: int("isConnected").default(0).notNull(),
+  isConnected: int("isConnected").default(1).notNull(),
   lastSyncAt: timestamp("lastSyncAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
-export type ZwiftConnection = typeof zwiftConnections.$inferSelect;
-export type InsertZwiftConnection = typeof zwiftConnections.$inferInsert;
+export type StravaConnection = typeof stravaConnections.$inferSelect;
+export type InsertStravaConnection = typeof stravaConnections.$inferInsert;

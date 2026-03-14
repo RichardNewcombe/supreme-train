@@ -29,7 +29,7 @@ import { Button } from "./ui/button";
 
 const menuItems = [
   { icon: Bike, label: "My Rides", path: "/" },
-  { icon: Link2, label: "Zwift Connect", path: "/zwift" },
+  { icon: Link2, label: "Strava Connect", path: "/strava" },
   { icon: Upload, label: "Upload FIT File", path: "/upload" },
   { icon: BarChart3, label: "Analysis", path: "/analysis" },
 ];
@@ -65,10 +65,10 @@ export default function DashboardLayout({
           <div className="flex flex-col items-center gap-2">
             <div className="flex items-center gap-3 mb-4">
               <Activity className="h-10 w-10 text-primary" />
-              <h1 className="text-3xl font-bold tracking-tight">Zwift Ride Analyzer</h1>
+              <h1 className="text-3xl font-bold tracking-tight">Ride Analyzer</h1>
             </div>
             <p className="text-sm text-muted-foreground text-center max-w-sm">
-              Analyze your Zwift rides with automatic interval detection, heart rate drift analysis, and recovery performance metrics.
+              Analyze your rides with automatic interval detection, heart rate drift analysis, and recovery performance metrics. Connect via Strava or upload FIT files.
             </p>
           </div>
           <Button

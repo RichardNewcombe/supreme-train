@@ -10,7 +10,7 @@ import UploadPage from "./pages/Upload";
 import RideDetailPage from "./pages/RideDetail";
 import AnalysisPage from "./pages/Analysis";
 import AnalysisDetailPage from "./pages/AnalysisDetail";
-import ZwiftConnectPage from "./pages/ZwiftConnect";
+import StravaConnectPage from "./pages/StravaConnect";
 
 function Router() {
   return (
@@ -21,7 +21,7 @@ function Router() {
         <Route path="/ride/:id" component={RideDetailPage} />
         <Route path="/analysis" component={AnalysisPage} />
         <Route path="/analysis/:id" component={AnalysisDetailPage} />
-        <Route path="/zwift" component={ZwiftConnectPage} />
+        <Route path="/strava" component={StravaConnectPage} />
         <Route path="/404" component={NotFound} />
         <Route component={NotFound} />
       </Switch>

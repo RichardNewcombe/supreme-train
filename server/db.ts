@@ -1,6 +1,10 @@
 import { eq, desc, and } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users, rides, analyses, zwiftConnections, type InsertRide, type Ride, type InsertAnalysis, type Analysis, type ZwiftConnection, type InsertZwiftConnection } from "../drizzle/schema";
+import {
+  InsertUser, users, rides, analyses, stravaConnections,
+  type InsertRide, type Ride, type InsertAnalysis, type Analysis,
+  type StravaConnection, type InsertStravaConnection,
+} from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -80,28 +84,7 @@ export async function createRide(ride: InsertRide): Promise<number> {
 export async function getUserRides(userId: number): Promise<Ride[]> {
   const db = await getDb();
   if (!db) return [];
-  return db.select({
-    id: rides.id,
-    userId: rides.userId,
-    name: rides.name,
-    source: rides.source,
-    fitFileKey: rides.fitFileKey,
-    fitFileUrl: rides.fitFileUrl,
-    rideDate: rides.rideDate,
-    durationSeconds: rides.durationSeconds,
-    distanceMeters: rides.distanceMeters,
-    avgPower: rides.avgPower,
-    maxPower: rides.maxPower,
-    normalizedPower: rides.normalizedPower,
-    avgHeartRate: rides.avgHeartRate,
-    maxHeartRate: rides.maxHeartRate,
-    avgCadence: rides.avgCadence,
-    totalWork: rides.totalWork,
-    dataPoints: rides.dataPoints,
-    detectedIntervals: rides.detectedIntervals,
-    createdAt: rides.createdAt,
-    updatedAt: rides.updatedAt,
-  }).from(rides).where(eq(rides.userId, userId)).orderBy(desc(rides.rideDate));
+  return db.select().from(rides).where(eq(rides.userId, userId)).orderBy(desc(rides.rideDate));
 }
 
 export async function getRideById(rideId: number, userId: number): Promise<Ride | undefined> {
@@ -109,6 +92,15 @@ export async function getRideById(rideId: number, userId: number): Promise<Ride 
   if (!db) return undefined;
   const result = await db.select().from(rides).where(
     and(eq(rides.id, rideId), eq(rides.userId, userId))
+  ).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function getRideByExternalId(externalId: string, userId: number): Promise<Ride | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(rides).where(
+    and(eq(rides.externalId, externalId), eq(rides.userId, userId))
   ).limit(1);
   return result.length > 0 ? result[0] : undefined;
 }
@@ -157,38 +149,38 @@ export async function deleteAnalysis(analysisId: number, userId: number): Promis
   await db.delete(analyses).where(and(eq(analyses.id, analysisId), eq(analyses.userId, userId)));
 }
 
-// ---- Zwift Connection helpers ----
+// ---- Strava Connection helpers ----
 
-export async function getZwiftConnection(userId: number): Promise<ZwiftConnection | undefined> {
+export async function getStravaConnection(userId: number): Promise<StravaConnection | undefined> {
   const db = await getDb();
   if (!db) return undefined;
-  const result = await db.select().from(zwiftConnections).where(eq(zwiftConnections.userId, userId)).limit(1);
+  const result = await db.select().from(stravaConnections).where(eq(stravaConnections.userId, userId)).limit(1);
   return result.length > 0 ? result[0] : undefined;
 }
 
-export async function upsertZwiftConnection(conn: InsertZwiftConnection): Promise<void> {
+export async function upsertStravaConnection(conn: InsertStravaConnection): Promise<void> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  const existing = await getZwiftConnection(conn.userId);
+  const existing = await getStravaConnection(conn.userId);
   if (existing) {
-    await db.update(zwiftConnections).set(conn).where(eq(zwiftConnections.userId, conn.userId));
+    await db.update(stravaConnections).set(conn).where(eq(stravaConnections.userId, conn.userId));
   } else {
-    await db.insert(zwiftConnections).values(conn);
+    await db.insert(stravaConnections).values(conn);
   }
 }
 
-export async function updateZwiftTokens(userId: number, accessToken: string, refreshToken: string, expiresAt: Date): Promise<void> {
+export async function updateStravaTokens(userId: number, accessToken: string, refreshToken: string, expiresAt: Date): Promise<void> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  await db.update(zwiftConnections).set({
+  await db.update(stravaConnections).set({
     accessToken,
     refreshToken,
     tokenExpiresAt: expiresAt,
-  }).where(eq(zwiftConnections.userId, userId));
+  }).where(eq(stravaConnections.userId, userId));
 }
 
-export async function deleteZwiftConnection(userId: number): Promise<void> {
+export async function deleteStravaConnection(userId: number): Promise<void> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  await db.delete(zwiftConnections).where(eq(zwiftConnections.userId, userId));
+  await db.delete(stravaConnections).where(eq(stravaConnections.userId, userId));
 }

@@ -77,13 +77,13 @@ export default function Home() {
             <div>
               <h3 className="text-lg font-semibold">No rides yet</h3>
               <p className="text-muted-foreground text-sm mt-1 max-w-md">
-                Connect your Zwift account to browse and import rides, or upload a FIT file directly.
+                Connect your Strava account to browse and import rides, or upload a FIT file directly.
               </p>
             </div>
             <div className="flex items-center gap-3 mt-2">
-              <Button onClick={() => setLocation("/zwift")} className="gap-2">
+              <Button onClick={() => setLocation("/strava")} className="gap-2">
                 <Link2 className="h-4 w-4" />
-                Connect Zwift
+                Connect Strava
               </Button>
               <Button onClick={() => setLocation("/upload")} variant="outline" className="gap-2">
                 <Upload className="h-4 w-4" />
@@ -110,7 +110,7 @@ export default function Home() {
                       <div className="flex items-center gap-2">
                         <h3 className="font-semibold truncate">{ride.name}</h3>
                         <Badge variant="outline" className="text-xs shrink-0">
-                          {ride.source === "zwift_api" ? "Zwift" : "Upload"}
+                          {ride.source === "strava" ? "Strava" : "Upload"}
                         </Badge>
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5">

@@ -4,9 +4,9 @@ import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
 import { z } from "zod";
 import {
-  createRide, getUserRides, getRideById, updateRide, deleteRide,
+  createRide, getUserRides, getRideById, getRideByExternalId, updateRide, deleteRide,
   createAnalysis, getAnalysesByRide, getAnalysisById, deleteAnalysis,
-  getZwiftConnection, upsertZwiftConnection, updateZwiftTokens, deleteZwiftConnection,
+  getStravaConnection, upsertStravaConnection, updateStravaTokens, deleteStravaConnection,
 } from "./db";
 import { storagePut } from "./storage";
 import { execFile } from "child_process";
@@ -14,86 +14,67 @@ import { promisify } from "util";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
-import * as crypto from "crypto";
 import { nanoid } from "nanoid";
+import axios from "axios";
 
 const execFileAsync = promisify(execFile);
 
-// Use absolute path to system Python to avoid uv-installed Python 3.13 SRE mismatch
-const PYTHON_BIN = fs.existsSync("/usr/bin/python3.11") ? "/usr/bin/python3.11" : "/usr/bin/python3";
+// Use absolute path to system Python and clear PYTHONHOME to avoid uv Python 3.13 contamination
+const PYTHON_BIN = "/usr/bin/python3.11";
+const PYTHON_ENV = {
+  ...process.env,
+  PYTHONHOME: "",
+  PYTHONPATH: "",
+};
 
-// Simple encryption for Zwift passwords using JWT_SECRET as key
-const ENCRYPTION_KEY = (process.env.JWT_SECRET || "default-key-change-me").padEnd(32, "0").slice(0, 32);
-
-function encrypt(text: string): string {
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv("aes-256-cbc", Buffer.from(ENCRYPTION_KEY, "utf-8"), iv);
-  let encrypted = cipher.update(text, "utf8", "hex");
-  encrypted += cipher.final("hex");
-  return iv.toString("hex") + ":" + encrypted;
-}
-
-function decrypt(text: string): string {
-  const parts = text.split(":");
-  const iv = Buffer.from(parts[0], "hex");
-  const decipher = crypto.createDecipheriv("aes-256-cbc", Buffer.from(ENCRYPTION_KEY, "utf-8"), iv);
-  let decrypted = decipher.update(parts[1], "hex", "utf8");
-  decrypted += decipher.final("utf8");
-  return decrypted;
-}
+// Strava OAuth configuration
+const STRAVA_CLIENT_ID = process.env.STRAVA_CLIENT_ID || "";
+const STRAVA_CLIENT_SECRET = process.env.STRAVA_CLIENT_SECRET || "";
+const STRAVA_AUTH_URL = "https://www.strava.com/oauth/authorize";
+const STRAVA_TOKEN_URL = "https://www.strava.com/oauth/token";
+const STRAVA_API_BASE = "https://www.strava.com/api/v3";
 
 async function runPythonAnalysis(command: string, args: string[]): Promise<any> {
   const scriptPath = path.join(process.cwd(), "server", "analysis", "fit_parser.py");
   const { stdout, stderr } = await execFileAsync(PYTHON_BIN, [scriptPath, command, ...args], {
     maxBuffer: 100 * 1024 * 1024,
     timeout: 120000,
+    env: PYTHON_ENV,
   });
   if (stderr) console.warn("[Python stderr]:", stderr);
   return JSON.parse(stdout);
 }
 
-async function runZwiftApi(command: string, args: string[]): Promise<any> {
-  const scriptPath = path.join(process.cwd(), "server", "analysis", "zwift_api.py");
-  const { stdout, stderr } = await execFileAsync(PYTHON_BIN, [scriptPath, command, ...args], {
-    maxBuffer: 10 * 1024 * 1024,
-    timeout: 60000,
-  });
-  if (stderr) console.warn("[Zwift API stderr]:", stderr);
-  return JSON.parse(stdout);
-}
-
-async function getValidAccessToken(userId: number): Promise<{ accessToken: string; playerId: number }> {
-  const conn = await getZwiftConnection(userId);
+/** Get a valid Strava access token, refreshing if needed */
+async function getValidStravaToken(userId: number): Promise<string> {
+  const conn = await getStravaConnection(userId);
   if (!conn || !conn.isConnected) {
-    throw new Error("Zwift account not connected. Please connect your Zwift account first.");
+    throw new Error("Strava account not connected. Please connect your Strava account first.");
   }
 
   // Check if token is still valid (with 5 min buffer)
   const now = new Date();
-  if (conn.accessToken && conn.tokenExpiresAt && new Date(conn.tokenExpiresAt.getTime() - 5 * 60 * 1000) > now) {
-    return { accessToken: conn.accessToken, playerId: conn.zwiftPlayerId! };
+  const expiresAt = new Date(conn.tokenExpiresAt);
+  if (expiresAt.getTime() - 5 * 60 * 1000 > now.getTime()) {
+    return conn.accessToken;
   }
 
-  // Try to refresh the token
-  if (conn.refreshToken) {
-    const refreshResult = await runZwiftApi("refresh", [conn.refreshToken]);
-    if (refreshResult.success) {
-      const expiresAt = new Date(Date.now() + (refreshResult.expiresIn || 3600) * 1000);
-      await updateZwiftTokens(userId, refreshResult.accessToken, refreshResult.refreshToken, expiresAt);
-      return { accessToken: refreshResult.accessToken, playerId: conn.zwiftPlayerId! };
-    }
-  }
+  // Refresh the token
+  try {
+    const response = await axios.post(STRAVA_TOKEN_URL, {
+      client_id: STRAVA_CLIENT_ID,
+      client_secret: STRAVA_CLIENT_SECRET,
+      grant_type: "refresh_token",
+      refresh_token: conn.refreshToken,
+    });
 
-  // Re-authenticate with stored credentials
-  const password = decrypt(conn.zwiftPasswordEnc);
-  const authResult = await runZwiftApi("auth", [conn.zwiftUsername, password]);
-  if (!authResult.success) {
-    throw new Error(`Zwift re-authentication failed: ${authResult.error}`);
+    const { access_token, refresh_token, expires_at } = response.data;
+    const newExpiresAt = new Date(expires_at * 1000);
+    await updateStravaTokens(userId, access_token, refresh_token, newExpiresAt);
+    return access_token;
+  } catch (error: any) {
+    throw new Error(`Failed to refresh Strava token: ${error.message}`);
   }
-
-  const expiresAt = new Date(Date.now() + (authResult.expiresIn || 3600) * 1000);
-  await updateZwiftTokens(userId, authResult.accessToken, authResult.refreshToken, expiresAt);
-  return { accessToken: authResult.accessToken, playerId: conn.zwiftPlayerId! };
 }
 
 export const appRouter = router({
@@ -109,8 +90,8 @@ export const appRouter = router({
 
   rides: router({
     list: protectedProcedure.query(async ({ ctx }) => {
-      const rides = await getUserRides(ctx.user.id);
-      return rides.map(r => ({
+      const allRides = await getUserRides(ctx.user.id);
+      return allRides.map(r => ({
         ...r,
         dataPoints: undefined,
         detectedIntervals: undefined,
@@ -244,161 +225,230 @@ export const appRouter = router({
       }),
   }),
 
-  zwift: router({
-    /** Get current Zwift connection status */
+  strava: router({
+    /** Get Strava connection status */
     status: protectedProcedure.query(async ({ ctx }) => {
-      const conn = await getZwiftConnection(ctx.user.id);
+      const conn = await getStravaConnection(ctx.user.id);
       if (!conn) {
-        return { connected: false, username: null, playerName: null, playerId: null, lastSync: null };
+        return { connected: false, athleteName: null, athleteId: null, profileUrl: null, lastSync: null };
       }
       return {
         connected: !!conn.isConnected,
-        username: conn.zwiftUsername,
-        playerName: conn.zwiftFirstName && conn.zwiftLastName
-          ? `${conn.zwiftFirstName} ${conn.zwiftLastName}`
-          : conn.zwiftUsername,
-        playerId: conn.zwiftPlayerId,
+        athleteName: conn.athleteName,
+        athleteId: conn.stravaAthleteId,
+        profileUrl: conn.athleteProfileUrl,
         lastSync: conn.lastSyncAt,
       };
     }),
 
-    /** Connect Zwift account with username/password */
-    connect: protectedProcedure
-      .input(z.object({
-        username: z.string().min(1),
-        password: z.string().min(1),
-      }))
-      .mutation(async ({ ctx, input }) => {
-        // Authenticate with Zwift
-        const authResult = await runZwiftApi("auth", [input.username, input.password]);
-        if (!authResult.success) {
-          return { success: false, error: authResult.error };
-        }
-
-        // Get profile to get player ID
-        const profileResult = await runZwiftApi("profile", [authResult.accessToken]);
-        if (!profileResult.success) {
-          return { success: false, error: `Authentication succeeded but profile fetch failed: ${profileResult.error}` };
-        }
-
-        const profile = profileResult.profile;
-        const expiresAt = new Date(Date.now() + (authResult.expiresIn || 3600) * 1000);
-
-        // Store connection
-        await upsertZwiftConnection({
-          userId: ctx.user.id,
-          zwiftUsername: input.username,
-          zwiftPasswordEnc: encrypt(input.password),
-          zwiftPlayerId: profile.id,
-          zwiftFirstName: profile.firstName || null,
-          zwiftLastName: profile.lastName || null,
-          accessToken: authResult.accessToken,
-          refreshToken: authResult.refreshToken,
-          tokenExpiresAt: expiresAt,
-          isConnected: 1,
-          lastSyncAt: new Date(),
+    /** Get the Strava OAuth authorization URL */
+    getAuthUrl: protectedProcedure
+      .input(z.object({ redirectUri: z.string() }))
+      .query(({ input }) => {
+        const params = new URLSearchParams({
+          client_id: STRAVA_CLIENT_ID,
+          redirect_uri: input.redirectUri,
+          response_type: "code",
+          approval_prompt: "auto",
+          scope: "activity:read_all",
         });
-
-        return {
-          success: true,
-          playerName: `${profile.firstName} ${profile.lastName}`.trim(),
-          playerId: profile.id,
-        };
+        return { url: `${STRAVA_AUTH_URL}?${params.toString()}` };
       }),
 
-    /** Disconnect Zwift account */
+    /** Exchange Strava OAuth code for tokens */
+    exchangeCode: protectedProcedure
+      .input(z.object({
+        code: z.string(),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        try {
+          const response = await axios.post(STRAVA_TOKEN_URL, {
+            client_id: STRAVA_CLIENT_ID,
+            client_secret: STRAVA_CLIENT_SECRET,
+            code: input.code,
+            grant_type: "authorization_code",
+          });
+
+          const { access_token, refresh_token, expires_at, athlete } = response.data;
+          const expiresAtDate = new Date(expires_at * 1000);
+
+          await upsertStravaConnection({
+            userId: ctx.user.id,
+            stravaAthleteId: athlete.id,
+            athleteName: `${athlete.firstname || ""} ${athlete.lastname || ""}`.trim() || athlete.username || "Athlete",
+            athleteProfileUrl: athlete.profile || null,
+            accessToken: access_token,
+            refreshToken: refresh_token,
+            tokenExpiresAt: expiresAtDate,
+            isConnected: 1,
+            lastSyncAt: new Date(),
+          });
+
+          return {
+            success: true,
+            athleteName: `${athlete.firstname || ""} ${athlete.lastname || ""}`.trim(),
+            athleteId: athlete.id,
+          };
+        } catch (error: any) {
+          const msg = error.response?.data?.message || error.message;
+          return { success: false, error: `Strava authentication failed: ${msg}` };
+        }
+      }),
+
+    /** Disconnect Strava account */
     disconnect: protectedProcedure.mutation(async ({ ctx }) => {
-      await deleteZwiftConnection(ctx.user.id);
+      // Optionally deauthorize with Strava
+      try {
+        const conn = await getStravaConnection(ctx.user.id);
+        if (conn?.accessToken) {
+          await axios.post("https://www.strava.com/oauth/deauthorize", null, {
+            headers: { Authorization: `Bearer ${conn.accessToken}` },
+          });
+        }
+      } catch { /* ignore deauth errors */ }
+
+      await deleteStravaConnection(ctx.user.id);
       return { success: true };
     }),
 
-    /** List activities from Zwift */
+    /** List activities from Strava */
     activities: protectedProcedure
       .input(z.object({
-        start: z.number().optional().default(0),
-        limit: z.number().optional().default(30),
+        page: z.number().optional().default(1),
+        perPage: z.number().optional().default(30),
       }))
       .query(async ({ ctx, input }) => {
-        const { accessToken, playerId } = await getValidAccessToken(ctx.user.id);
-        const result = await runZwiftApi("activities", [
-          accessToken,
-          String(playerId),
-          String(input.start),
-          String(input.limit),
-        ]);
+        const accessToken = await getValidStravaToken(ctx.user.id);
 
-        if (!result.success) {
-          throw new Error(result.error);
-        }
+        const response = await axios.get(`${STRAVA_API_BASE}/athlete/activities`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          params: {
+            page: input.page,
+            per_page: input.perPage,
+          },
+        });
 
-        return result.activities;
+        return response.data.map((activity: any) => ({
+          id: activity.id,
+          name: activity.name,
+          type: activity.type,
+          sportType: activity.sport_type,
+          startDate: activity.start_date_local,
+          distance: activity.distance,
+          movingTime: activity.moving_time,
+          elapsedTime: activity.elapsed_time,
+          totalElevationGain: activity.total_elevation_gain,
+          averageWatts: activity.average_watts,
+          maxWatts: activity.max_watts,
+          weightedAverageWatts: activity.weighted_average_watts,
+          hasHeartrate: activity.has_heartrate,
+          averageHeartrate: activity.average_heartrate,
+          maxHeartrate: activity.max_heartrate,
+          averageCadence: activity.average_cadence,
+          deviceWatts: activity.device_watts,
+          kilojoules: activity.kilojoules,
+        }));
       }),
 
-    /** Import a specific activity from Zwift */
+    /** Import a Strava activity by fetching its streams */
     importActivity: protectedProcedure
       .input(z.object({
         activityId: z.number(),
         activityName: z.string().optional(),
       }))
       .mutation(async ({ ctx, input }) => {
-        const { accessToken, playerId } = await getValidAccessToken(ctx.user.id);
-
-        // Download FIT file
-        const tmpDir = os.tmpdir();
-        const tmpFile = path.join(tmpDir, `zwift_${nanoid()}.fit`);
-
-        const downloadResult = await runZwiftApi("download", [
-          accessToken,
-          String(playerId),
-          String(input.activityId),
-          tmpFile,
-        ]);
-
-        if (!downloadResult.success) {
-          throw new Error(`Failed to download activity: ${downloadResult.error}`);
+        // Check if already imported
+        const existing = await getRideByExternalId(String(input.activityId), ctx.user.id);
+        if (existing) {
+          return { rideId: existing.id, intervalCount: (existing.detectedIntervals as any[])?.length || 0, alreadyImported: true };
         }
 
+        const accessToken = await getValidStravaToken(ctx.user.id);
+
+        // Fetch activity details
+        const activityResponse = await axios.get(`${STRAVA_API_BASE}/activities/${input.activityId}`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const activity = activityResponse.data;
+
+        // Fetch streams (time, watts, heartrate, cadence, distance, altitude)
+        let streams: any = {};
         try {
-          // Parse the FIT file
-          const analysis = await runPythonAnalysis("parse", [tmpFile]);
-          if (analysis.error) throw new Error(`FIT parse error: ${analysis.error}`);
-
-          // Upload to S3
-          const buffer = fs.readFileSync(tmpFile);
-          const fileKey = `rides/${ctx.user.id}/zwift-${input.activityId}-${nanoid()}.fit`;
-          const { url } = await storagePut(fileKey, buffer, "application/octet-stream");
-          const session = analysis.session || {};
-
-          const rideId = await createRide({
-            userId: ctx.user.id,
-            name: input.activityName || `Zwift Ride ${input.activityId}`,
-            source: "zwift_api",
-            fitFileKey: fileKey,
-            fitFileUrl: url,
-            rideDate: session.startTime ? new Date(session.startTime) : new Date(),
-            durationSeconds: session.durationSeconds || null,
-            distanceMeters: session.distanceMeters || null,
-            avgPower: session.avgPower || null,
-            maxPower: session.maxPower || null,
-            normalizedPower: session.normalizedPower || null,
-            avgHeartRate: session.avgHeartRate || null,
-            maxHeartRate: session.maxHeartRate || null,
-            avgCadence: session.avgCadence || null,
-            totalWork: session.totalWork || null,
-            dataPoints: analysis.dataPoints,
-            detectedIntervals: analysis.intervals,
+          const streamsResponse = await axios.get(`${STRAVA_API_BASE}/activities/${input.activityId}/streams`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            params: {
+              keys: "time,watts,heartrate,cadence,distance,altitude",
+              key_by_type: "true",
+            },
           });
-
-          // Update last sync time
-          const conn = await getZwiftConnection(ctx.user.id);
-          if (conn) {
-            await upsertZwiftConnection({ ...conn, lastSyncAt: new Date() });
+          // Strava returns an array of stream objects, convert to keyed object
+          if (Array.isArray(streamsResponse.data)) {
+            for (const stream of streamsResponse.data) {
+              streams[stream.type] = stream.data;
+            }
+          } else {
+            streams = streamsResponse.data;
           }
-
-          return { rideId, intervalCount: analysis.intervals?.length || 0 };
-        } finally {
-          try { fs.unlinkSync(tmpFile); } catch { }
+        } catch (error: any) {
+          console.warn("[Strava] Failed to fetch streams:", error.message);
         }
+
+        // Convert Strava streams to our data points format
+        const timeData = streams.time || [];
+        const powerData = streams.watts || [];
+        const hrData = streams.heartrate || [];
+        const cadenceData = streams.cadence || [];
+        const distanceData = streams.distance || [];
+        const altitudeData = streams.altitude || [];
+
+        const dataPoints = timeData.map((t: number, i: number) => ({
+          timestamp: t,
+          power: powerData[i] ?? null,
+          heartRate: hrData[i] ?? null,
+          cadence: cadenceData[i] ?? null,
+          distance: distanceData[i] ?? null,
+          altitude: altitudeData[i] ?? null,
+          speed: null,
+        }));
+
+        // Run interval detection on the data points
+        let intervals: any[] = [];
+        if (dataPoints.length > 0 && powerData.length > 0) {
+          const tmpDir = os.tmpdir();
+          const tmpFile = path.join(tmpDir, `strava_${nanoid()}.json`);
+          fs.writeFileSync(tmpFile, JSON.stringify({ dataPoints }));
+          try {
+            const result = await runPythonAnalysis("detect_intervals", [tmpFile]);
+            if (!result.error) {
+              intervals = result.intervals || [];
+            }
+          } catch (e: any) {
+            console.warn("[Strava] Interval detection failed:", e.message);
+          } finally {
+            try { fs.unlinkSync(tmpFile); } catch { }
+          }
+        }
+
+        const rideId = await createRide({
+          userId: ctx.user.id,
+          name: input.activityName || activity.name || `Strava Activity ${input.activityId}`,
+          source: "strava",
+          externalId: String(input.activityId),
+          rideDate: activity.start_date ? new Date(activity.start_date) : new Date(),
+          durationSeconds: activity.elapsed_time || null,
+          distanceMeters: activity.distance || null,
+          avgPower: activity.average_watts || null,
+          maxPower: activity.max_watts || null,
+          normalizedPower: activity.weighted_average_watts || null,
+          avgHeartRate: activity.average_heartrate || null,
+          maxHeartRate: activity.max_heartrate || null,
+          avgCadence: activity.average_cadence || null,
+          totalWork: activity.kilojoules ? activity.kilojoules * 1000 : null,
+          dataPoints,
+          detectedIntervals: intervals,
+        });
+
+        return { rideId, intervalCount: intervals.length, alreadyImported: false };
       }),
   }),
 });

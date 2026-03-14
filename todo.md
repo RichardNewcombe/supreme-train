@@ -30,3 +30,15 @@
 - [x] Vitest tests for Zwift API integration and encryption
 - [x] Bug fix: Python SRE module mismatch - use absolute /usr/bin/python3.11 path
 - [x] Bug fix: Verified Manus OAuth sign-in is working (user was already logged in)
+- [x] Bug fix: Python 3.13 SRE mismatch - clear PYTHONHOME/PYTHONPATH when spawning Python
+- [x] UX improvement: Replaced Zwift username/password with Strava OAuth (single click)
+- [x] Replace Zwift username/password with Strava OAuth integration
+- [x] Strava OAuth: authorization code flow with token exchange
+- [x] Strava OAuth: callback handler, token storage, auto-refresh
+- [x] Strava API: fetch activity list with ride metadata
+- [x] Strava API: fetch activity streams (power, HR, cadence, time)
+- [x] Strava API: convert stream data to same format as FIT parser
+- [x] Frontend: "Connect with Strava" button replacing Zwift credential form
+- [x] Frontend: Strava activity browser with import and pagination
+- [x] Fix Python env: clear PYTHONHOME/PYTHONPATH when spawning Python
+- [x] FIT file upload kept as alternative data source

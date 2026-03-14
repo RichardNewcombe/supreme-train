@@ -564,6 +564,15 @@ if __name__ == '__main__':
             result = run_full_analysis(sys.argv[2])
             print(json.dumps(result, default=str))
 
+        elif command == 'detect_intervals':
+            if len(sys.argv) < 3:
+                print(json.dumps({'error': 'Usage: fit_parser.py detect_intervals <json_data_path>'}))
+                sys.exit(1)
+            with open(sys.argv[2], 'r') as f:
+                data = json.load(f)
+            intervals = detect_intervals(data['dataPoints'])
+            print(json.dumps({'intervals': intervals}, default=str))
+
         elif command == 'analyze':
             if len(sys.argv) < 4:
                 print(json.dumps({'error': 'Usage: fit_parser.py analyze <json_data_path> <target_interval_idx>'}))
