@@ -1,0 +1,400 @@
+import { trpc } from "@/lib/trpc";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  ArrowLeft, Zap, Heart, Clock, Bike, Activity, BarChart3,
+  Loader2, Gauge, TrendingUp
+} from "lucide-react";
+import { useLocation, useParams } from "wouter";
+import { useState, useMemo } from "react";
+import { toast } from "sonner";
+import {
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
+  ResponsiveContainer, ReferenceLine, ReferenceArea, Legend, Area, ComposedChart
+} from "recharts";
+
+function formatDuration(seconds: number | null): string {
+  if (!seconds) return "--:--";
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  return `${m}m ${s}s`;
+}
+
+function formatElapsed(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+function formatDistance(meters: number | null): string {
+  if (!meters) return "--";
+  return `${(meters / 1000).toFixed(1)} km`;
+}
+
+// Downsample data for chart performance
+function downsample(data: any[], maxPoints: number = 800): any[] {
+  if (data.length <= maxPoints) return data;
+  const step = Math.ceil(data.length / maxPoints);
+  return data.filter((_, i) => i % step === 0);
+}
+
+export default function RideDetailPage() {
+  const params = useParams<{ id: string }>();
+  const rideId = parseInt(params.id || "0");
+  const [, setLocation] = useLocation();
+  const [selectedInterval, setSelectedInterval] = useState<number | null>(null);
+
+  const { data: ride, isLoading } = trpc.rides.get.useQuery({ id: rideId });
+
+  const analyzeMutation = trpc.analysis.analyzeInterval.useMutation({
+    onSuccess: (data) => {
+      toast.success("Analysis complete!");
+      setLocation(`/analysis/${data.analysisId}`);
+    },
+    onError: (err) => {
+      toast.error("Analysis failed: " + err.message);
+    },
+  });
+
+  const dataPoints = useMemo(() => {
+    if (!ride?.dataPoints) return [];
+    return ride.dataPoints as any[];
+  }, [ride]);
+
+  const intervals = useMemo(() => {
+    if (!ride?.detectedIntervals) return [];
+    return ride.detectedIntervals as any[];
+  }, [ride]);
+
+  const chartData = useMemo(() => {
+    return downsample(dataPoints).map(dp => ({
+      elapsed: dp.elapsed,
+      time: formatElapsed(dp.elapsed),
+      power: dp.power || 0,
+      heartRate: dp.heartRate || 0,
+      cadence: dp.cadence || 0,
+    }));
+  }, [dataPoints]);
+
+  const workIntervals = useMemo(() => intervals.filter((i: any) => i.type === "work"), [intervals]);
+  const restIntervals = useMemo(() => intervals.filter((i: any) => i.type === "rest"), [intervals]);
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!ride) {
+    return (
+      <div className="text-center py-12">
+        <p className="text-muted-foreground">Ride not found</p>
+        <Button onClick={() => setLocation("/")} variant="outline" className="mt-4">
+          Back to rides
+        </Button>
+      </div>
+    );
+  }
+
+  const handleAnalyze = (intervalIdx: number) => {
+    setSelectedInterval(intervalIdx);
+    analyzeMutation.mutate({
+      rideId: ride.id,
+      targetIntervalIdx: intervalIdx,
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-center gap-4">
+        <Button variant="ghost" size="icon" onClick={() => setLocation("/")}>
+          <ArrowLeft className="h-4 w-4" />
+        </Button>
+        <div className="flex-1 min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight truncate">{ride.name}</h1>
+          <p className="text-muted-foreground text-sm">
+            {ride.rideDate ? new Date(ride.rideDate).toLocaleDateString("en-US", {
+              weekday: "long", month: "long", day: "numeric", year: "numeric"
+            }) : "Unknown date"}
+          </p>
+        </div>
+      </div>
+
+      {/* Summary Stats */}
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
+        <Card className="bg-card border-border">
+          <CardContent className="p-3 text-center">
+            <Clock className="h-4 w-4 mx-auto text-muted-foreground mb-1" />
+            <p className="text-lg font-bold font-mono">{formatDuration(ride.durationSeconds)}</p>
+            <p className="text-xs text-muted-foreground">Duration</p>
+          </CardContent>
+        </Card>
+        <Card className="bg-card border-border">
+          <CardContent className="p-3 text-center">
+            <Bike className="h-4 w-4 mx-auto text-muted-foreground mb-1" />
+            <p className="text-lg font-bold font-mono">{formatDistance(ride.distanceMeters)}</p>
+            <p className="text-xs text-muted-foreground">Distance</p>
+          </CardContent>
+        </Card>
+        <Card className="bg-card border-border">
+          <CardContent className="p-3 text-center">
+            <Zap className="h-4 w-4 mx-auto text-chart-1 mb-1" />
+            <p className="text-lg font-bold font-mono">{ride.avgPower ? Math.round(ride.avgPower) : "--"}W</p>
+            <p className="text-xs text-muted-foreground">Avg Power</p>
+          </CardContent>
+        </Card>
+        <Card className="bg-card border-border">
+          <CardContent className="p-3 text-center">
+            <Zap className="h-4 w-4 mx-auto text-chart-4 mb-1" />
+            <p className="text-lg font-bold font-mono">{ride.normalizedPower ? Math.round(ride.normalizedPower) : "--"}W</p>
+            <p className="text-xs text-muted-foreground">NP</p>
+          </CardContent>
+        </Card>
+        <Card className="bg-card border-border">
+          <CardContent className="p-3 text-center">
+            <Heart className="h-4 w-4 mx-auto text-chart-2 mb-1" />
+            <p className="text-lg font-bold font-mono">{ride.avgHeartRate ? Math.round(ride.avgHeartRate) : "--"}</p>
+            <p className="text-xs text-muted-foreground">Avg HR</p>
+          </CardContent>
+        </Card>
+        <Card className="bg-card border-border">
+          <CardContent className="p-3 text-center">
+            <Gauge className="h-4 w-4 mx-auto text-chart-3 mb-1" />
+            <p className="text-lg font-bold font-mono">{ride.avgCadence ? Math.round(ride.avgCadence) : "--"}</p>
+            <p className="text-xs text-muted-foreground">Avg Cadence</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Power/HR Timeline Chart */}
+      <Card className="bg-card border-border">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-medium flex items-center gap-2">
+            <Activity className="h-4 w-4 text-primary" />
+            Ride Timeline
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {chartData.length > 0 ? (
+            <ResponsiveContainer width="100%" height={300}>
+              <ComposedChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.3 0.01 260)" />
+                <XAxis
+                  dataKey="elapsed"
+                  tickFormatter={formatElapsed}
+                  stroke="oklch(0.5 0.01 260)"
+                  fontSize={11}
+                  interval="preserveStartEnd"
+                />
+                <YAxis
+                  yAxisId="power"
+                  stroke="oklch(0.65 0.19 250)"
+                  fontSize={11}
+                  width={45}
+                  label={{ value: "W", position: "insideTopLeft", offset: -5, style: { fontSize: 10, fill: "oklch(0.65 0.19 250)" } }}
+                />
+                <YAxis
+                  yAxisId="hr"
+                  orientation="right"
+                  stroke="oklch(0.65 0.24 25)"
+                  fontSize={11}
+                  width={45}
+                  label={{ value: "bpm", position: "insideTopRight", offset: -5, style: { fontSize: 10, fill: "oklch(0.65 0.24 25)" } }}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "oklch(0.17 0.01 260)",
+                    border: "1px solid oklch(0.28 0.01 260)",
+                    borderRadius: "6px",
+                    fontSize: 12,
+                  }}
+                  labelFormatter={(val) => formatElapsed(val as number)}
+                />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                {/* Highlight work intervals */}
+                {workIntervals.map((interval: any, idx: number) => (
+                  <ReferenceArea
+                    key={`work-${idx}`}
+                    yAxisId="power"
+                    x1={interval.startElapsed}
+                    x2={interval.endElapsed}
+                    fill="oklch(0.72 0.19 45)"
+                    fillOpacity={0.08}
+                  />
+                ))}
+                <Area
+                  yAxisId="power"
+                  type="monotone"
+                  dataKey="power"
+                  stroke="oklch(0.65 0.19 250)"
+                  fill="oklch(0.65 0.19 250)"
+                  fillOpacity={0.1}
+                  strokeWidth={1}
+                  dot={false}
+                  name="Power (W)"
+                />
+                <Line
+                  yAxisId="hr"
+                  type="monotone"
+                  dataKey="heartRate"
+                  stroke="oklch(0.65 0.24 25)"
+                  strokeWidth={1.5}
+                  dot={false}
+                  name="Heart Rate (bpm)"
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-64 flex items-center justify-center text-muted-foreground">
+              No data points available
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Detected Intervals */}
+      <Card className="bg-card border-border">
+        <CardHeader className="pb-2">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-sm font-medium flex items-center gap-2">
+              <BarChart3 className="h-4 w-4 text-primary" />
+              Detected Intervals
+              <Badge variant="secondary" className="ml-1">{intervals.length}</Badge>
+            </CardTitle>
+          </div>
+          <p className="text-xs text-muted-foreground mt-1">
+            Click "Analyze" on any interval to find all equivalent intervals and compare heart rate drift and recovery
+          </p>
+        </CardHeader>
+        <CardContent>
+          {intervals.length === 0 ? (
+            <div className="py-8 text-center text-muted-foreground text-sm">
+              No structured intervals detected in this ride. This may be a free ride without structured intervals.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {/* Work Intervals */}
+              {workIntervals.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+                    Work Intervals ({workIntervals.length})
+                  </h4>
+                  <div className="grid gap-2">
+                    {workIntervals.map((interval: any) => (
+                      <div
+                        key={interval.id}
+                        className={`flex items-center justify-between p-3 rounded-lg border transition-all ${
+                          selectedInterval === interval.id
+                            ? "border-primary bg-primary/5"
+                            : "border-border hover:border-primary/30 bg-secondary/30"
+                        }`}
+                      >
+                        <div className="flex items-center gap-4">
+                          <div className="flex items-center gap-2">
+                            <Badge className="bg-chart-1/20 text-chart-1 border-chart-1/30 font-mono text-xs">
+                              {Math.round(interval.avgPower)}W
+                            </Badge>
+                            <Badge variant="outline" className="font-mono text-xs">
+                              {formatDuration(interval.duration)}
+                            </Badge>
+                          </div>
+                          <div className="hidden sm:flex items-center gap-3 text-xs text-muted-foreground">
+                            {interval.avgHeartRate && (
+                              <span className="flex items-center gap-1">
+                                <Heart className="h-3 w-3 text-chart-2" />
+                                {Math.round(interval.avgHeartRate)} bpm
+                              </span>
+                            )}
+                            {interval.avgCadence && (
+                              <span className="flex items-center gap-1">
+                                <Gauge className="h-3 w-3 text-chart-3" />
+                                {Math.round(interval.avgCadence)} rpm
+                              </span>
+                            )}
+                            <span>@ {formatElapsed(interval.startElapsed)}</span>
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5 text-xs"
+                          onClick={() => handleAnalyze(interval.id)}
+                          disabled={analyzeMutation.isPending && selectedInterval === interval.id}
+                        >
+                          {analyzeMutation.isPending && selectedInterval === interval.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <TrendingUp className="h-3 w-3" />
+                          )}
+                          Analyze
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Rest Intervals */}
+              {restIntervals.length > 0 && (
+                <div className="mt-4">
+                  <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+                    Rest / Recovery Intervals ({restIntervals.length})
+                  </h4>
+                  <div className="grid gap-2">
+                    {restIntervals.map((interval: any) => (
+                      <div
+                        key={interval.id}
+                        className="flex items-center justify-between p-3 rounded-lg border border-border hover:border-primary/30 bg-secondary/20 transition-all"
+                      >
+                        <div className="flex items-center gap-4">
+                          <div className="flex items-center gap-2">
+                            <Badge className="bg-chart-5/20 text-chart-5 border-chart-5/30 font-mono text-xs">
+                              {Math.round(interval.avgPower)}W
+                            </Badge>
+                            <Badge variant="outline" className="font-mono text-xs">
+                              {formatDuration(interval.duration)}
+                            </Badge>
+                          </div>
+                          <div className="hidden sm:flex items-center gap-3 text-xs text-muted-foreground">
+                            {interval.avgHeartRate && (
+                              <span className="flex items-center gap-1">
+                                <Heart className="h-3 w-3 text-chart-2" />
+                                {Math.round(interval.avgHeartRate)} bpm
+                              </span>
+                            )}
+                            <span>@ {formatElapsed(interval.startElapsed)}</span>
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="gap-1.5 text-xs"
+                          onClick={() => handleAnalyze(interval.id)}
+                          disabled={analyzeMutation.isPending && selectedInterval === interval.id}
+                        >
+                          {analyzeMutation.isPending && selectedInterval === interval.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <TrendingUp className="h-3 w-3" />
+                          )}
+                          Analyze
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

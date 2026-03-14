@@ -1,0 +1,22 @@
+# Project TODO
+
+- [x] Database schema for rides, intervals, and analysis data
+- [x] Python FIT file parsing engine (fitdecode)
+- [x] Automatic interval detection algorithm based on power data
+- [x] Interval segmentation engine to group equivalent intervals
+- [x] Heart rate drift calculation across interval sets
+- [x] Recovery performance metrics (HR recovery rates)
+- [x] tRPC API routes for ride management and analysis
+- [x] FIT file upload endpoint with S3 storage
+- [ ] Zwift API authentication and ride fetching
+- [x] Design system: dark theme, typography, color palette
+- [x] Dashboard layout with sidebar navigation
+- [x] Ride list page with metadata (date, duration, distance, power)
+- [x] Ride detail page with power/HR timeline chart
+- [x] Interval detection UI with auto-detected intervals display
+- [ ] Manual interval selection tool
+- [x] Heart rate overlay visualization across interval segments
+- [x] Heart rate drift analysis charts
+- [x] Recovery performance charts
+- [x] Interactive comparison charts (power, HR, cadence across reps)
+- [x] Vitest unit tests for backend procedures
