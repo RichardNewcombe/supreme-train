@@ -243,11 +243,13 @@ export const appRouter = router({
 
     /** Get the Strava OAuth authorization URL */
     getAuthUrl: protectedProcedure
-      .input(z.object({ redirectUri: z.string() }))
+      .input(z.object({ origin: z.string() }))
       .query(({ input }) => {
+        // Use server-side callback route for reliable OAuth handling
+        const redirectUri = `${input.origin}/api/strava/callback`;
         const params = new URLSearchParams({
           client_id: STRAVA_CLIENT_ID,
-          redirect_uri: input.redirectUri,
+          redirect_uri: redirectUri,
           response_type: "code",
           approval_prompt: "auto",
           scope: "activity:read_all",

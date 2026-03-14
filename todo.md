@@ -42,3 +42,5 @@
 - [x] Frontend: Strava activity browser with import and pagination
 - [x] Fix Python env: clear PYTHONHOME/PYTHONPATH when spawning Python
 - [x] FIT file upload kept as alternative data source
+- [x] Bug fix: Strava OAuth redirect_uri invalid - moved to server-side callback route
+- [x] Bug fix: Strava OAuth callback - moved to server-side Express route for reliable handling

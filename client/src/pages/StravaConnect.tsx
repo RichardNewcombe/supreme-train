@@ -56,30 +56,29 @@ function getActivityIcon(type: string | undefined) {
 export default function StravaConnectPage() {
   const [, setLocation] = useLocation();
   const searchString = useSearch();
-  const { data: status, isLoading: statusLoading, refetch: refetchStatus } = trpc.strava.status.useQuery();
-  const exchangeCodeMutation = trpc.strava.exchangeCode.useMutation();
+  const { data: status, isLoading: statusLoading } = trpc.strava.status.useQuery();
   const utils = trpc.useUtils();
 
-  // Handle OAuth callback - check for ?code= in URL
+  // Handle server-side OAuth callback results via query params
   useEffect(() => {
     const params = new URLSearchParams(searchString);
-    const code = params.get("code");
-    if (code && !exchangeCodeMutation.isPending && !exchangeCodeMutation.isSuccess) {
-      // Exchange the code for tokens
-      exchangeCodeMutation.mutateAsync({ code }).then((result) => {
-        if (result.success) {
-          toast.success(`Connected to Strava as ${result.athleteName}!`);
-          utils.strava.status.invalidate();
-          // Clean up the URL
-          setLocation("/strava", { replace: true });
-        } else {
-          toast.error(result.error || "Strava connection failed");
-          setLocation("/strava", { replace: true });
-        }
-      }).catch((err) => {
-        toast.error(err.message || "Failed to connect to Strava");
-        setLocation("/strava", { replace: true });
-      });
+    const connected = params.get("connected");
+    const athlete = params.get("athlete");
+    const error = params.get("error");
+
+    if (connected === "1") {
+      toast.success(`Connected to Strava${athlete ? ` as ${athlete}` : ""}!`);
+      utils.strava.status.invalidate();
+      // Clean up the URL
+      setLocation("/strava", { replace: true });
+    } else if (error) {
+      const errorMessages: Record<string, string> = {
+        access_denied: "You denied access to Strava. Please try again.",
+        no_code: "No authorization code received from Strava.",
+        not_authenticated: "Please sign in first, then connect Strava.",
+      };
+      toast.error(errorMessages[error] || `Strava connection failed: ${error}`);
+      setLocation("/strava", { replace: true });
     }
   }, [searchString]);
 
@@ -92,13 +91,11 @@ export default function StravaConnectPage() {
         </p>
       </div>
 
-      {statusLoading || exchangeCodeMutation.isPending ? (
+      {statusLoading ? (
         <Card className="bg-card border-border">
           <CardContent className="p-8 flex flex-col items-center justify-center gap-3">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">
-              {exchangeCodeMutation.isPending ? "Connecting to Strava..." : "Loading..."}
-            </p>
+            <p className="text-sm text-muted-foreground">Loading...</p>
           </CardContent>
         </Card>
       ) : status?.connected ? (
@@ -116,8 +113,9 @@ export default function StravaConnectPage() {
 }
 
 function ConnectPrompt() {
-  const redirectUri = `${window.location.origin}/strava`;
-  const { data: authData } = trpc.strava.getAuthUrl.useQuery({ redirectUri });
+  const { data: authData } = trpc.strava.getAuthUrl.useQuery({
+    origin: window.location.origin,
+  });
 
   return (
     <div className="max-w-lg">
@@ -402,7 +400,7 @@ function ConnectedView({
                           )}
                           {activity.averageHeartrate && (
                             <div className="flex items-center gap-1.5">
-                              <Heart className="h-3.5 w-3.5 text-chart-2" />
+                              <Heart className="h-3.5 w-3.5 text-red-500" />
                               <span className="font-mono text-xs">{Math.round(activity.averageHeartrate)} bpm</span>
                             </div>
                           )}
@@ -412,20 +410,15 @@ function ConnectedView({
                           size="sm"
                           variant="outline"
                           className="gap-1.5"
-                          disabled={importingId === activity.id || importMutation.isPending}
+                          disabled={importingId === activity.id}
                           onClick={() => handleImport(activity)}
                         >
                           {importingId === activity.id ? (
-                            <>
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              Importing...
-                            </>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
-                            <>
-                              <Download className="h-3.5 w-3.5" />
-                              Import
-                            </>
+                            <Download className="h-3.5 w-3.5" />
                           )}
+                          Import
                         </Button>
                       </div>
                     </div>
@@ -435,7 +428,7 @@ function ConnectedView({
             })}
 
             {/* Pagination */}
-            <div className="flex items-center justify-center gap-2 pt-4">
+            <div className="flex items-center justify-center gap-2 mt-4">
               <Button
                 variant="outline"
                 size="sm"
@@ -444,11 +437,11 @@ function ConnectedView({
               >
                 Previous
               </Button>
-              <span className="text-xs text-muted-foreground">Page {page}</span>
+              <span className="text-sm text-muted-foreground">Page {page}</span>
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!activities || activities.length < 50}
+                disabled={filteredActivities.length < 50}
                 onClick={() => setPage(p => p + 1)}
               >
                 Next
