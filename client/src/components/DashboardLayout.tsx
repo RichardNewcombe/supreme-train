@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/sidebar";
 import { getLoginUrl } from "@/const";
 import { useIsMobile } from "@/hooks/useMobile";
-import { Activity, Upload, BarChart3, LogOut, PanelLeft, Bike, Link2 } from "lucide-react";
+import { Activity, Upload, BarChart3, LogOut, PanelLeft, Bike, Link2, BookOpen } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { DashboardLayoutSkeleton } from './DashboardLayoutSkeleton';
@@ -32,6 +32,7 @@ const menuItems = [
   { icon: Link2, label: "Strava Connect", path: "/strava" },
   { icon: Upload, label: "Upload FIT File", path: "/upload" },
   { icon: BarChart3, label: "Analysis", path: "/analysis" },
+  { icon: BookOpen, label: "How It Works", path: "/about" },
 ];
 
 const SIDEBAR_WIDTH_KEY = "sidebar-width";

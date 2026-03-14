@@ -59,3 +59,4 @@
 - [x] Update routers.ts to call TypeScript functions instead of Python subprocess
 - [x] Remove Python subprocess dependency from all routes
 - [x] Updated vitest tests to use TypeScript engine (17 tests passing)
+- [x] Add About Analysis page explaining interval detection, HR drift, and recovery algorithms
