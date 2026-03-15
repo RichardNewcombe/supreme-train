@@ -7,6 +7,7 @@ import {
   createRide, getUserRides, getRideById, getRideByExternalId, updateRide, deleteRide,
   createAnalysis, getAnalysesByRide, getAnalysisById, deleteAnalysis,
   getStravaConnection, upsertStravaConnection, updateStravaTokens, deleteStravaConnection,
+  getAthleteProfile, upsertAthleteProfile,
 } from "./db";
 import { storagePut } from "./storage";
 import * as fs from "fs";
@@ -16,6 +17,7 @@ import { nanoid } from "nanoid";
 import axios from "axios";
 import { detectIntervals, analyzeIntervalSet } from "./analysis/engine";
 import type { DataPoint, Interval } from "./analysis/engine";
+import { estimateCalories, estimateIntervalCalories, estimateRideCalories } from "./analysis/calories";
 
 // Strava OAuth configuration
 const STRAVA_CLIENT_ID = process.env.STRAVA_CLIENT_ID || "";
@@ -204,6 +206,91 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         await deleteAnalysis(input.id, ctx.user.id);
         return { success: true };
+      }),
+  }),
+
+  profile: router({
+    /** Get athlete profile */
+    get: protectedProcedure.query(async ({ ctx }) => {
+      const profile = await getAthleteProfile(ctx.user.id);
+      return profile || null;
+    }),
+
+    /** Update athlete profile */
+    update: protectedProcedure
+      .input(z.object({
+        weightKg: z.number().min(20).max(300).optional().nullable(),
+        age: z.number().min(10).max(120).optional().nullable(),
+        gender: z.enum(["male", "female"]).optional().nullable(),
+        maxHr: z.number().min(100).max(250).optional().nullable(),
+        restingHr: z.number().min(30).max(120).optional().nullable(),
+        ftp: z.number().min(50).max(600).optional().nullable(),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        await upsertAthleteProfile({
+          userId: ctx.user.id,
+          weightKg: input.weightKg ?? undefined,
+          age: input.age ?? undefined,
+          gender: input.gender ?? undefined,
+          maxHr: input.maxHr ?? undefined,
+          restingHr: input.restingHr ?? undefined,
+          ftp: input.ftp ?? undefined,
+          weightSource: input.weightKg !== undefined ? "manual" : undefined,
+          ageSource: input.age !== undefined ? "manual" : undefined,
+        });
+        return { success: true };
+      }),
+  }),
+
+  calories: router({
+    /** Estimate calories for a ride */
+    estimateForRide: protectedProcedure
+      .input(z.object({ rideId: z.number() }))
+      .query(async ({ ctx, input }) => {
+        const ride = await getRideById(input.rideId, ctx.user.id);
+        if (!ride) throw new Error("Ride not found");
+
+        const profile = await getAthleteProfile(ctx.user.id);
+        const rideCalories = estimateRideCalories(
+          {
+            durationSeconds: ride.durationSeconds,
+            avgPower: ride.avgPower,
+            avgHeartRate: ride.avgHeartRate,
+            totalWork: ride.totalWork,
+          },
+          {
+            weightKg: profile?.weightKg,
+            age: profile?.age,
+            gender: profile?.gender,
+          }
+        );
+
+        // Also estimate per-interval if intervals exist
+        const intervals = ride.detectedIntervals as any[];
+        let intervalCalories: any[] = [];
+        if (intervals && intervals.length > 0) {
+          intervalCalories = estimateIntervalCalories(
+            intervals.map((iv: any) => ({
+              duration: iv.duration,
+              avgPower: iv.avgPower,
+              avgHeartRate: iv.avgHeartRate,
+              type: iv.type,
+            })),
+            {
+              weightKg: profile?.weightKg,
+              age: profile?.age,
+              gender: profile?.gender,
+              maxHr: profile?.maxHr,
+            }
+          );
+        }
+
+        return {
+          ride: rideCalories,
+          intervals: intervalCalories,
+          hasProfile: !!profile,
+          profileWeight: profile?.weightKg || null,
+        };
       }),
   }),
 

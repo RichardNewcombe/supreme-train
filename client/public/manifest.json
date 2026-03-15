@@ -1,0 +1,36 @@
+{
+  "name": "Ride Analyzer",
+  "short_name": "Ride Analyzer",
+  "description": "Analyze your cycling rides with automatic interval detection, heart rate drift analysis, and recovery performance metrics.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0a1a",
+  "theme_color": "#f97316",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "https://d2xsxph8kpxj0f.cloudfront.net/310519663430299600/bmgb9T2Ycc4dLj8MpbRH4p/pwa-icon-192-resized_f37ad2cf.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://d2xsxph8kpxj0f.cloudfront.net/310519663430299600/bmgb9T2Ycc4dLj8MpbRH4p/pwa-icon-512-resized_9f873183.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://d2xsxph8kpxj0f.cloudfront.net/310519663430299600/bmgb9T2Ycc4dLj8MpbRH4p/pwa-icon-192-resized_f37ad2cf.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "https://d2xsxph8kpxj0f.cloudfront.net/310519663430299600/bmgb9T2Ycc4dLj8MpbRH4p/pwa-icon-512-resized_9f873183.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

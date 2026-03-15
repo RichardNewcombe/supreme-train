@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ArrowLeft, Zap, Heart, Clock, Bike, Activity, BarChart3,
-  Loader2, Gauge, TrendingUp
+  Loader2, Gauge, TrendingUp, Flame
 } from "lucide-react";
 import { useLocation, useParams } from "wouter";
 import { useState, useMemo, useCallback } from "react";
@@ -49,6 +49,10 @@ export default function RideDetailPage() {
   const [selectedInterval, setSelectedInterval] = useState<number | null>(null);
 
   const { data: ride, isLoading } = trpc.rides.get.useQuery({ id: rideId });
+  const { data: calorieData } = trpc.calories.estimateForRide.useQuery(
+    { rideId },
+    { enabled: !!ride }
+  );
 
   const utils = trpc.useUtils();
 
@@ -187,6 +191,15 @@ export default function RideDetailPage() {
             <p className="text-xs text-muted-foreground">Avg Cadence</p>
           </CardContent>
         </Card>
+        {calorieData?.ride && (
+          <Card className="bg-card border-border">
+            <CardContent className="p-3 text-center">
+              <Flame className="h-4 w-4 mx-auto text-orange-400 mb-1" />
+              <p className="text-lg font-bold font-mono text-orange-400">{calorieData.ride.totalCalories}</p>
+              <p className="text-xs text-muted-foreground">Est. Calories</p>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {/* Power/HR Timeline Chart */}
@@ -348,6 +361,15 @@ export default function RideDetailPage() {
                                 {Math.round(interval.avgCadence)} rpm
                               </span>
                             )}
+                            {calorieData?.intervals && (() => {
+                              const cal = calorieData.intervals.find((c: any) => c.intervalIndex === intervals.indexOf(interval));
+                              return cal ? (
+                                <span className="flex items-center gap-1 text-orange-400">
+                                  <Flame className="h-3 w-3" />
+                                  {cal.totalCalories} kcal
+                                </span>
+                              ) : null;
+                            })()}
                             <span>@ {formatElapsed(interval.startElapsed)}</span>
                           </div>
                         </div>

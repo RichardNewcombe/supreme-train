@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ArrowLeft, Heart, Zap, TrendingUp, TrendingDown,
-  Loader2, Activity, Timer, ArrowDown
+  Loader2, Activity, Timer, ArrowDown, Flame
 } from "lucide-react";
 import { useLocation, useParams } from "wouter";
 import { useMemo } from "react";
@@ -47,6 +47,7 @@ export default function AnalysisDetailPage() {
   const [, setLocation] = useLocation();
 
   const { data: analysis, isLoading } = trpc.analysis.get.useQuery({ id: analysisId });
+  const { data: profile } = trpc.profile.get.useQuery();
 
   const segments = useMemo(() => {
     if (!analysis?.segments) return [];
@@ -180,7 +181,7 @@ export default function AnalysisDetailPage() {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <Card className="bg-card border-border">
           <CardContent className="p-3 text-center">
             <Activity className="h-4 w-4 mx-auto text-primary mb-1" />
@@ -221,6 +222,28 @@ export default function AnalysisDetailPage() {
             <p className="text-xs text-muted-foreground">Progressive Drift</p>
           </CardContent>
         </Card>
+        {/* Calorie Estimate for all intervals combined */}
+        {segments.length > 0 && pattern && (
+          <Card className="bg-card border-border">
+            <CardContent className="p-3 text-center">
+              <Flame className="h-4 w-4 mx-auto text-orange-400 mb-1" />
+              <p className="text-lg font-bold font-mono text-orange-400">
+                {(() => {
+                  // Quick power-based calorie estimate for all intervals
+                  const totalDuration = segments.reduce((sum: number, s: any) => sum + (s.duration || 0), 0);
+                  const avgPower = pattern.avgPower || 0;
+                  if (avgPower > 0 && totalDuration > 0) {
+                    const workKJ = (avgPower * totalDuration) / 1000;
+                    const totalCal = Math.round((workKJ / 0.24) / 4.184);
+                    return totalCal;
+                  }
+                  return "--";
+                })()}
+              </p>
+              <p className="text-xs text-muted-foreground">Est. Calories (all reps)</p>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {/* Tabbed Analysis Views */}

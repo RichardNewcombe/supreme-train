@@ -1,9 +1,10 @@
 import { eq, desc, and } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
-  InsertUser, users, rides, analyses, stravaConnections,
+  InsertUser, users, rides, analyses, stravaConnections, athleteProfiles,
   type InsertRide, type Ride, type InsertAnalysis, type Analysis,
   type StravaConnection, type InsertStravaConnection,
+  type AthleteProfile, type InsertAthleteProfile,
 } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
@@ -183,4 +184,31 @@ export async function deleteStravaConnection(userId: number): Promise<void> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   await db.delete(stravaConnections).where(eq(stravaConnections.userId, userId));
+}
+
+// ---- Athlete Profile helpers ----
+
+export async function getAthleteProfile(userId: number): Promise<AthleteProfile | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(athleteProfiles).where(eq(athleteProfiles.userId, userId)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function upsertAthleteProfile(profile: InsertAthleteProfile): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const existing = await getAthleteProfile(profile.userId);
+  if (existing) {
+    const { userId, ...updateData } = profile;
+    await db.update(athleteProfiles).set(updateData).where(eq(athleteProfiles.userId, userId));
+  } else {
+    await db.insert(athleteProfiles).values(profile);
+  }
+}
+
+export async function updateAthleteProfile(userId: number, data: Partial<InsertAthleteProfile>): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.update(athleteProfiles).set(data).where(eq(athleteProfiles.userId, userId));
 }

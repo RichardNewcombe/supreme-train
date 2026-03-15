@@ -60,3 +60,12 @@
 - [x] Remove Python subprocess dependency from all routes
 - [x] Updated vitest tests to use TypeScript engine (17 tests passing)
 - [x] Add About Analysis page explaining interval detection, HR drift, and recovery algorithms
+- [x] PWA: Add web app manifest for home screen installation
+- [x] PWA: Add service worker for offline caching
+- [x] PWA: Add app icons for various sizes (192x192, 512x512, Apple touch icon)
+- [x] PWA: Add meta tags for iOS/Android home screen support
+- [x] Athlete profile: Store weight and age per user in database
+- [x] Athlete profile: Pull weight from Strava athlete data if available
+- [x] Athlete profile: Manual entry/edit UI for weight and age (Profile page)
+- [x] Calorie estimation: Calculate calories per interval using power, duration, weight
+- [x] Calorie estimation: Display calories in interval list and analysis views

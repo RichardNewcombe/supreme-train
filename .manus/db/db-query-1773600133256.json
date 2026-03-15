@@ -1,0 +1,9 @@
+{
+  "query": "CREATE TABLE `athlete_profiles` (\n\t`id` int AUTO_INCREMENT NOT NULL,\n\t`userId` int NOT NULL,\n\t`weightKg` float,\n\t`age` int,\n\t`weightSource` enum('strava','manual') DEFAULT 'strava',\n\t`ageSource` enum('strava','manual') DEFAULT 'manual',\n\t`gender` enum('male','female'),\n\t`maxHr` int,\n\t`restingHr` int,\n\t`ftp` int,\n\t`createdAt` timestamp NOT NULL DEFAULT (now()),\n\t`updatedAt` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,\n\tCONSTRAINT `athlete_profiles_id` PRIMARY KEY(`id`),\n\tCONSTRAINT `athlete_profiles_userId_unique` UNIQUE(`userId`)\n);",
+  "command": "mysql --batch --raw --column-names --default-character-set=utf8mb4 --host gateway04.us-east-1.prod.aws.tidbcloud.com --port 4000 --user j98kHo4pjiwoop4.bb1c58bcff4e --database bmgb9T2Ycc4dLj8MpbRH4p --execute CREATE TABLE `athlete_profiles` (\n\t`id` int AUTO_INCREMENT NOT NULL,\n\t`userId` int NOT NULL,\n\t`weightKg` float,\n\t`age` int,\n\t`weightSource` enum('strava','manual') DEFAULT 'strava',\n\t`ageSource` enum('strava','manual') DEFAULT 'manual',\n\t`gender` enum('male','female'),\n\t`maxHr` int,\n\t`restingHr` int,\n\t`ftp` int,\n\t`createdAt` timestamp NOT NULL DEFAULT (now()),\n\t`updatedAt` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,\n\tCONSTRAINT `athlete_profiles_id` PRIMARY KEY(`id`),\n\tCONSTRAINT `athlete_profiles_userId_unique` UNIQUE(`userId`)\n);",
+  "rows": [],
+  "messages": [],
+  "stdout": "",
+  "stderr": "",
+  "execution_time_ms": 614
+}

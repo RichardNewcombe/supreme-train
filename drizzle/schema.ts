@@ -88,3 +88,29 @@ export const stravaConnections = mysqlTable("strava_connections", {
 
 export type StravaConnection = typeof stravaConnections.$inferSelect;
 export type InsertStravaConnection = typeof stravaConnections.$inferInsert;
+
+export const athleteProfiles = mysqlTable("athlete_profiles", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique(),
+  /** Weight in kilograms */
+  weightKg: float("weightKg"),
+  /** Age in years */
+  age: int("age"),
+  /** Whether weight was manually set (vs pulled from Strava) */
+  weightSource: mysqlEnum("weightSource", ["strava", "manual"]).default("strava"),
+  /** Whether age was manually set */
+  ageSource: mysqlEnum("ageSource", ["strava", "manual"]).default("manual"),
+  /** Gender for HR-based calorie formula (optional) */
+  gender: mysqlEnum("gender", ["male", "female"]),
+  /** Max heart rate (for calorie formula refinement) */
+  maxHr: int("maxHr"),
+  /** Resting heart rate (for calorie formula refinement) */
+  restingHr: int("restingHr"),
+  /** FTP - Functional Threshold Power in watts */
+  ftp: int("ftp"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type AthleteProfile = typeof athleteProfiles.$inferSelect;
+export type InsertAthleteProfile = typeof athleteProfiles.$inferInsert;

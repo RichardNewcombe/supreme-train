@@ -2,7 +2,7 @@ import type { Express, Request, Response } from "express";
 import { COOKIE_NAME } from "@shared/const";
 import axios from "axios";
 import { sdk } from "./_core/sdk";
-import { upsertStravaConnection } from "./db";
+import { upsertStravaConnection, upsertAthleteProfile, getAthleteProfile } from "./db";
 
 const STRAVA_CLIENT_ID = process.env.STRAVA_CLIENT_ID || "";
 const STRAVA_CLIENT_SECRET = process.env.STRAVA_CLIENT_SECRET || "";
@@ -71,6 +71,24 @@ export function registerStravaOAuthRoutes(app: Express) {
         isConnected: 1,
         lastSyncAt: new Date(),
       });
+
+      // Capture athlete weight if available from Strava profile
+      if (athlete.weight && athlete.weight > 0) {
+        try {
+          const existingProfile = await getAthleteProfile(user.id);
+          // Only update weight from Strava if not manually overridden
+          if (!existingProfile || existingProfile.weightSource !== 'manual') {
+            await upsertAthleteProfile({
+              userId: user.id,
+              weightKg: athlete.weight,
+              weightSource: 'strava',
+            });
+            console.log(`[Strava OAuth] Saved athlete weight: ${athlete.weight}kg`);
+          }
+        } catch (profileErr: any) {
+          console.warn(`[Strava OAuth] Failed to save athlete weight:`, profileErr.message);
+        }
+      }
 
       console.log(`[Strava OAuth] Successfully connected user ${user.id} as ${athleteName}`);
       res.redirect(`/strava?connected=1&athlete=${encodeURIComponent(athleteName)}`);
