@@ -2,7 +2,7 @@ import { trpc } from "@/lib/trpc";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Bike, Clock, Zap, Heart, Upload, ChevronRight, Activity, Link2 } from "lucide-react";
+import { Bike, Clock, Zap, Heart, Upload, ChevronRight, Activity, Link2, BarChart3, Layers } from "lucide-react";
 import { useLocation } from "wouter";
 
 function formatDuration(seconds: number | null): string {
@@ -57,6 +57,62 @@ export default function Home() {
           Upload FIT File
         </Button>
       </div>
+
+      {!isLoading && rides && rides.length > 0 && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Card className="bg-card border-border">
+            <CardContent className="p-4 flex items-center gap-3">
+              <div className="h-9 w-9 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Activity className="h-4.5 w-4.5 text-primary" />
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Total Rides</p>
+                <p className="text-lg font-bold">{rides.length}</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="bg-card border-border">
+            <CardContent className="p-4 flex items-center gap-3">
+              <div className="h-9 w-9 rounded-lg bg-chart-1/10 flex items-center justify-center">
+                <Layers className="h-4.5 w-4.5 text-chart-1" />
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Total Intervals</p>
+                <p className="text-lg font-bold">{rides.reduce((sum, r) => sum + (r.intervalCount ?? 0), 0)}</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="bg-card border-border">
+            <CardContent className="p-4 flex items-center gap-3">
+              <div className="h-9 w-9 rounded-lg bg-chart-2/10 flex items-center justify-center">
+                <Clock className="h-4.5 w-4.5 text-chart-2" />
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Total Time</p>
+                <p className="text-lg font-bold">{formatDuration(rides.reduce((sum, r) => sum + (r.durationSeconds ?? 0), 0))}</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="bg-card border-border">
+            <CardContent className="p-4 flex items-center gap-3">
+              <div className="h-9 w-9 rounded-lg bg-chart-4/10 flex items-center justify-center">
+                <Zap className="h-4.5 w-4.5 text-chart-4" />
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Avg Power</p>
+                <p className="text-lg font-bold">
+                  {(() => {
+                    const withPower = rides.filter(r => r.avgPower);
+                    return withPower.length > 0
+                      ? `${Math.round(withPower.reduce((sum, r) => sum + r.avgPower!, 0) / withPower.length)}W`
+                      : "--";
+                  })()}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="grid gap-3">
@@ -113,9 +169,16 @@ export default function Home() {
                           {ride.source === "strava" ? "Strava" : "Upload"}
                         </Badge>
                       </div>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {formatDate(ride.rideDate)} {formatTime(ride.rideDate)}
-                      </p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <p className="text-xs text-muted-foreground">
+                          {formatDate(ride.rideDate)} {formatTime(ride.rideDate)}
+                        </p>
+                        {ride.intervalCount > 0 && (
+                          <span className="text-xs text-muted-foreground md:hidden">
+                            · {ride.workIntervalCount} work / {ride.restIntervalCount} rest
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -145,6 +208,14 @@ export default function Home() {
                         <div className="flex items-center gap-1.5 text-sm">
                           <Heart className="h-3.5 w-3.5 text-chart-2" />
                           <span className="font-mono text-xs">{Math.round(ride.avgHeartRate)} bpm</span>
+                        </div>
+                      )}
+                      {ride.intervalCount > 0 && (
+                        <div className="flex items-center gap-1.5 text-sm">
+                          <BarChart3 className="h-3.5 w-3.5 text-chart-3" />
+                          <span className="font-mono text-xs">
+                            {ride.workIntervalCount}W / {ride.restIntervalCount}R
+                          </span>
                         </div>
                       )}
                     </div>

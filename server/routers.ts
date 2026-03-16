@@ -72,11 +72,23 @@ export const appRouter = router({
   rides: router({
     list: protectedProcedure.query(async ({ ctx }) => {
       const allRides = await getUserRides(ctx.user.id);
-      return allRides.map(r => ({
-        ...r,
-        dataPoints: undefined,
-        detectedIntervals: undefined,
-      }));
+      return allRides.map(r => {
+        const intervals = r.detectedIntervals as any[] | null;
+        const workIntervals = Array.isArray(intervals)
+          ? intervals.filter((iv: any) => iv.type === "work")
+          : [];
+        const restIntervals = Array.isArray(intervals)
+          ? intervals.filter((iv: any) => iv.type === "rest")
+          : [];
+        return {
+          ...r,
+          dataPoints: undefined,
+          detectedIntervals: undefined,
+          intervalCount: Array.isArray(intervals) ? intervals.length : 0,
+          workIntervalCount: workIntervals.length,
+          restIntervalCount: restIntervals.length,
+        };
+      });
     }),
 
     get: protectedProcedure
