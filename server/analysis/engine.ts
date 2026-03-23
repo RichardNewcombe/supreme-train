@@ -81,6 +81,36 @@ export interface RecoveryData {
   recoveryTrend: number[];
 }
 
+export interface DetectionParams {
+  minIntervalDuration?: number;  // Minimum seconds for an interval (default: 30)
+  minZoneGap?: number;           // Minimum watts between zones to be considered separate (default: 40)
+  smoothingWindow?: number;      // Power smoothing window in data points (default: 30)
+}
+
+export const DETECTION_PRESETS: Record<string, DetectionParams & { label: string; description: string }> = {
+  short: {
+    label: "Short Intervals",
+    description: "30/30s, Tabata, micro-intervals",
+    minIntervalDuration: 15,
+    minZoneGap: 25,
+    smoothingWindow: 10,
+  },
+  standard: {
+    label: "Standard",
+    description: "Default detection for typical structured workouts",
+    minIntervalDuration: 30,
+    minZoneGap: 40,
+    smoothingWindow: 30,
+  },
+  long: {
+    label: "Long Intervals",
+    description: "Tempo, sweet spot, threshold blocks (3min+)",
+    minIntervalDuration: 120,
+    minZoneGap: 50,
+    smoothingWindow: 60,
+  },
+};
+
 export interface AnalysisResult {
   targetInterval: number;
   equivalentIndices: number[];
@@ -272,15 +302,19 @@ function assignZone(power: number, zones: number[]): number {
 
 export function detectIntervals(
   dataPoints: DataPoint[],
-  minIntervalDuration: number = 30
+  params?: DetectionParams
 ): Interval[] {
+  const minIntervalDuration = params?.minIntervalDuration ?? 30;
+  const minZoneGap = params?.minZoneGap ?? 40;
+  const smoothingWindow = params?.smoothingWindow ?? 30;
+
   if (!dataPoints || dataPoints.length < 30) return [];
 
-  // Step 1: Smooth power with a wider window for zone detection
-  const smoothed = smoothPower(dataPoints, 30);
+  // Step 1: Smooth power with configurable window
+  const smoothed = smoothPower(dataPoints, smoothingWindow);
 
-  // Step 2: Find power zones
-  const zones = findPowerZones(smoothed, 40);
+  // Step 2: Find power zones with configurable gap
+  const zones = findPowerZones(smoothed, minZoneGap);
   if (!zones.length) return [];
 
   // Step 3: Assign each data point to a zone

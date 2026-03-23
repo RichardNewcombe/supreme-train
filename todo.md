@@ -71,3 +71,7 @@
 - [x] Calorie estimation: Display calories in interval list and analysis views
 - [x] Write CONTRIBUTING.md with collaboration guidelines for external contributors
 - [x] Merge external PR: stats summary on My Rides page (interval counts, total time, avg power)
+- [x] Configurable detection: Add min duration and min power delta parameters to detection engine
+- [x] Configurable detection: Update re-detect API route to accept custom parameters
+- [x] Configurable detection: Build UI with preset buttons (Short Intervals, Standard, Long Intervals) and custom inputs
+- [x] Configurable detection: Wire UI to re-detect endpoint with chosen parameters

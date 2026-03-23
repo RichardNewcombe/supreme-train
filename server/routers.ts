@@ -15,8 +15,8 @@ import * as path from "path";
 import * as os from "os";
 import { nanoid } from "nanoid";
 import axios from "axios";
-import { detectIntervals, analyzeIntervalSet } from "./analysis/engine";
-import type { DataPoint, Interval } from "./analysis/engine";
+import { detectIntervals, analyzeIntervalSet, DETECTION_PRESETS } from "./analysis/engine";
+import type { DataPoint, Interval, DetectionParams } from "./analysis/engine";
 import { estimateCalories, estimateIntervalCalories, estimateRideCalories } from "./analysis/calories";
 
 // Strava OAuth configuration
@@ -137,9 +137,15 @@ export const appRouter = router({
         return { rideId, intervalCount: 0 };
       }),
 
-    /** Re-detect intervals using the TypeScript engine */
+    /** Re-detect intervals using the TypeScript engine with configurable parameters */
     redetectIntervals: protectedProcedure
-      .input(z.object({ id: z.number() }))
+      .input(z.object({
+        id: z.number(),
+        preset: z.enum(["short", "standard", "long", "custom"]).optional(),
+        minIntervalDuration: z.number().min(5).max(600).optional(),
+        minZoneGap: z.number().min(10).max(200).optional(),
+        smoothingWindow: z.number().min(3).max(120).optional(),
+      }))
       .mutation(async ({ ctx, input }) => {
         const ride = await getRideById(input.id, ctx.user.id);
         if (!ride) throw new Error("Ride not found");
@@ -149,11 +155,28 @@ export const appRouter = router({
           throw new Error("No data points available for this ride");
         }
 
-        const intervals = detectIntervals(dataPoints);
+        let params: DetectionParams | undefined;
+        if (input.preset && input.preset !== "custom" && DETECTION_PRESETS[input.preset]) {
+          const { label, description, ...presetParams } = DETECTION_PRESETS[input.preset];
+          params = presetParams;
+        } else if (input.preset === "custom") {
+          params = {
+            minIntervalDuration: input.minIntervalDuration,
+            minZoneGap: input.minZoneGap,
+            smoothingWindow: input.smoothingWindow,
+          };
+        }
+
+        const intervals = detectIntervals(dataPoints, params);
         await updateRide(input.id, { detectedIntervals: intervals });
 
         return { success: true, intervalCount: intervals.length };
       }),
+
+    /** Get available detection presets */
+    detectionPresets: protectedProcedure.query(() => {
+      return DETECTION_PRESETS;
+    }),
 
     delete: protectedProcedure
       .input(z.object({ id: z.number() }))

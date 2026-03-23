@@ -3,9 +3,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   ArrowLeft, Zap, Heart, Clock, Bike, Activity, BarChart3,
-  Loader2, Gauge, TrendingUp, Flame
+  Loader2, Gauge, TrendingUp, Flame, Settings2, ChevronDown, ChevronUp
 } from "lucide-react";
 import { useLocation, useParams } from "wouter";
 import { useState, useMemo, useCallback } from "react";
@@ -42,11 +44,25 @@ function downsample(data: any[], maxPoints: number = 800): any[] {
   return data.filter((_, i) => i % step === 0);
 }
 
+type PresetKey = "short" | "standard" | "long" | "custom";
+
+const PRESET_INFO: Record<PresetKey, { label: string; description: string; icon: string }> = {
+  short: { label: "Short", description: "30/30s, Tabata, micro-intervals", icon: "⚡" },
+  standard: { label: "Standard", description: "Default for typical workouts", icon: "🎯" },
+  long: { label: "Long", description: "Tempo, sweet spot, threshold (3min+)", icon: "🏔️" },
+  custom: { label: "Custom", description: "Set your own parameters", icon: "⚙️" },
+};
+
 export default function RideDetailPage() {
   const params = useParams<{ id: string }>();
   const rideId = parseInt(params.id || "0");
   const [, setLocation] = useLocation();
   const [selectedInterval, setSelectedInterval] = useState<number | null>(null);
+  const [showDetectionSettings, setShowDetectionSettings] = useState(false);
+  const [activePreset, setActivePreset] = useState<PresetKey>("standard");
+  const [customMinDuration, setCustomMinDuration] = useState(30);
+  const [customMinZoneGap, setCustomMinZoneGap] = useState(40);
+  const [customSmoothingWindow, setCustomSmoothingWindow] = useState(30);
 
   const { data: ride, isLoading } = trpc.rides.get.useQuery({ id: rideId });
   const { data: calorieData } = trpc.calories.estimateForRide.useQuery(
@@ -60,6 +76,7 @@ export default function RideDetailPage() {
     onSuccess: (data) => {
       toast.success(`Re-detected ${data.intervalCount} intervals`);
       utils.rides.get.invalidate({ id: rideId });
+      utils.calories.estimateForRide.invalidate({ rideId });
     },
     onError: (err) => {
       toast.error("Re-detection failed: " + err.message);
@@ -102,6 +119,23 @@ export default function RideDetailPage() {
 
   const workIntervals = useMemo(() => intervals.filter((i: any) => i.type === "work"), [intervals]);
   const restIntervals = useMemo(() => intervals.filter((i: any) => i.type === "rest"), [intervals]);
+
+  const handleRedetect = useCallback(() => {
+    if (activePreset === "custom") {
+      redetectMutation.mutate({
+        id: rideId,
+        preset: "custom",
+        minIntervalDuration: customMinDuration,
+        minZoneGap: customMinZoneGap,
+        smoothingWindow: customSmoothingWindow,
+      });
+    } else {
+      redetectMutation.mutate({
+        id: rideId,
+        preset: activePreset,
+      });
+    }
+  }, [activePreset, customMinDuration, customMinZoneGap, customSmoothingWindow, rideId, redetectMutation]);
 
   if (isLoading) {
     return (
@@ -297,29 +331,169 @@ export default function RideDetailPage() {
               Detected Intervals
               <Badge variant="secondary" className="ml-1">{intervals.length}</Badge>
             </CardTitle>
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1.5 text-xs"
-              onClick={() => redetectMutation.mutate({ id: rideId })}
-              disabled={redetectMutation.isPending}
-            >
-              {redetectMutation.isPending ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <Activity className="h-3 w-3" />
-              )}
-              Re-detect Intervals
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5 text-xs"
+                onClick={() => setShowDetectionSettings(!showDetectionSettings)}
+              >
+                <Settings2 className="h-3 w-3" />
+                Detection Settings
+                {showDetectionSettings ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+              </Button>
+            </div>
           </div>
           <p className="text-xs text-muted-foreground mt-1">
             Click "Analyze" on any interval to find all equivalent intervals and compare heart rate drift and recovery
           </p>
+
+          {/* Detection Settings Panel */}
+          {showDetectionSettings && (
+            <div className="mt-4 p-4 rounded-lg border border-border bg-secondary/30 space-y-4">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">
+                  Presets
+                </p>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                  {(Object.entries(PRESET_INFO) as [PresetKey, typeof PRESET_INFO[PresetKey]][]).map(([key, info]) => (
+                    <button
+                      key={key}
+                      onClick={() => {
+                        setActivePreset(key);
+                        if (key === "short") {
+                          setCustomMinDuration(15);
+                          setCustomMinZoneGap(25);
+                          setCustomSmoothingWindow(10);
+                        } else if (key === "standard") {
+                          setCustomMinDuration(30);
+                          setCustomMinZoneGap(40);
+                          setCustomSmoothingWindow(30);
+                        } else if (key === "long") {
+                          setCustomMinDuration(120);
+                          setCustomMinZoneGap(50);
+                          setCustomSmoothingWindow(60);
+                        }
+                      }}
+                      className={`p-3 rounded-lg border text-left transition-all ${
+                        activePreset === key
+                          ? "border-primary bg-primary/10 ring-1 ring-primary/30"
+                          : "border-border hover:border-primary/30 bg-background"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-base">{info.icon}</span>
+                        <span className="text-sm font-medium">{info.label}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground leading-tight">{info.description}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Custom Parameters - always visible, editable when custom is selected */}
+              <div className={`space-y-3 transition-opacity ${activePreset === "custom" ? "opacity-100" : "opacity-50"}`}>
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                  Parameters {activePreset !== "custom" && "(select Custom to edit)"}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="minDuration" className="text-xs">
+                      Min Interval Duration
+                    </Label>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="minDuration"
+                        type="number"
+                        min={5}
+                        max={600}
+                        value={customMinDuration}
+                        onChange={(e) => {
+                          setCustomMinDuration(parseInt(e.target.value) || 15);
+                          setActivePreset("custom");
+                        }}
+                        disabled={activePreset !== "custom"}
+                        className="font-mono text-sm h-8"
+                      />
+                      <span className="text-xs text-muted-foreground whitespace-nowrap">seconds</span>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">Segments shorter than this are merged into neighbors</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="minZoneGap" className="text-xs">
+                      Min Power Delta
+                    </Label>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="minZoneGap"
+                        type="number"
+                        min={10}
+                        max={200}
+                        value={customMinZoneGap}
+                        onChange={(e) => {
+                          setCustomMinZoneGap(parseInt(e.target.value) || 25);
+                          setActivePreset("custom");
+                        }}
+                        disabled={activePreset !== "custom"}
+                        className="font-mono text-sm h-8"
+                      />
+                      <span className="text-xs text-muted-foreground whitespace-nowrap">watts</span>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">Minimum watt difference between work and rest zones</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="smoothingWindow" className="text-xs">
+                      Smoothing Window
+                    </Label>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="smoothingWindow"
+                        type="number"
+                        min={3}
+                        max={120}
+                        value={customSmoothingWindow}
+                        onChange={(e) => {
+                          setCustomSmoothingWindow(parseInt(e.target.value) || 10);
+                          setActivePreset("custom");
+                        }}
+                        disabled={activePreset !== "custom"}
+                        className="font-mono text-sm h-8"
+                      />
+                      <span className="text-xs text-muted-foreground whitespace-nowrap">samples</span>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">Lower = more sensitive to quick changes</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-border">
+                <p className="text-xs text-muted-foreground">
+                  {activePreset !== "custom"
+                    ? `Using "${PRESET_INFO[activePreset].label}" preset`
+                    : `Custom: ${customMinDuration}s min / ${customMinZoneGap}W delta / ${customSmoothingWindow} smoothing`}
+                </p>
+                <Button
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={handleRedetect}
+                  disabled={redetectMutation.isPending}
+                >
+                  {redetectMutation.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Activity className="h-3.5 w-3.5" />
+                  )}
+                  Re-detect Intervals
+                </Button>
+              </div>
+            </div>
+          )}
         </CardHeader>
         <CardContent>
           {intervals.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground text-sm">
-              No structured intervals detected in this ride. This may be a free ride without structured intervals.
+              <p>No structured intervals detected in this ride.</p>
+              <p className="mt-1">Try adjusting the detection settings above — use "Short Intervals" for micro-intervals or lower the min power delta.</p>
             </div>
           ) : (
             <div className="space-y-2">
